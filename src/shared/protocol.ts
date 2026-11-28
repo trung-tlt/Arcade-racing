@@ -93,6 +93,61 @@ export interface ClientStats {
   deep: number;
 }
 
+/**
+ * One of the worst own-car corrections in a stats window, in detail (diagnostics). The error is server minus prediction,
+ * split along the server car's heading: `fwd` (ahead +), `lat` (left +), `up`; `dv` the same for velocity (m/s).
+ */
+export interface ClientCorrection {
+  tick: number;
+  /** 1 smooth, 2 hard snap, 3 forced snap (the car was stuck in the road). */
+  kind: number;
+  errM: number;
+  errDeg: number;
+  fwd: number;
+  lat: number;
+  up: number;
+  dvFwd: number;
+  dvLat: number;
+  dvUp: number;
+  spd: number;
+  /** Server car flags, our own flags at that tick (-1 unknown), as `FLAG_*` bits. */
+  sfl: number;
+  lfl: number;
+  lead: number;
+  /** Ticks since the previous hard snap, -1 none. */
+  since: number;
+  near: number;
+}
+
+/** Field order of a correction on the wire: a bare number array keeps the ping under `MAX_MESSAGE_CHARS`. */
+export const CORRECTION_KEYS: readonly (keyof ClientCorrection)[] = [
+  'tick',
+  'kind',
+  'errM',
+  'errDeg',
+  'fwd',
+  'lat',
+  'up',
+  'dvFwd',
+  'dvLat',
+  'dvUp',
+  'spd',
+  'sfl',
+  'lfl',
+  'lead',
+  'since',
+  'near',
+];
+/** Most detailed corrections one ping may carry (the client drops more while the ping is too long). */
+export const MAX_CORRECTIONS_PER_PING = 4;
+
+export const encodeCorrection = (c: ClientCorrection): number[] => CORRECTION_KEYS.map((k) => c[k]);
+export function decodeCorrection(a: readonly number[]): ClientCorrection {
+  const c = {} as Record<string, number>;
+  CORRECTION_KEYS.forEach((k, i) => (c[k] = a[i]));
+  return c as unknown as ClientCorrection;
+}
+
 export type ClientMsg =
   | {
       t: 'join';
@@ -115,7 +170,8 @@ export type ClientMsg =
   | { t: 'rematch'; vote: RematchVote }
   | ({ t: 'input' } & InputFrame)
   | { t: 'reset' }
-  | { t: 'ping'; c: number; rtt?: number; cs?: ClientStats }
+  /** `fix`: the worst own-car corrections since the last ping, each `encodeCorrection`d. */
+  | { t: 'ping'; c: number; rtt?: number; cs?: ClientStats; fix?: number[][] }
   | { t: 'leave' };
 
 /** Car flag bits in a snapshot. */
@@ -405,6 +461,7 @@ export function parseClientMessage(raw: string): ParseResult<ClientMsg> {
           c: m.c,
           ...(m.rtt === undefined ? {} : { rtt: clamp(m.rtt, 0, 5000) }),
           ...(m.cs === undefined ? {} : parseClientStats(m.cs)),
+          ...(m.fix === undefined ? {} : parseCorrections(m.fix)),
         },
       };
     default:
@@ -458,6 +515,17 @@ function parseClientStats(raw: unknown): { cs?: ClientStats } {
     cs[k] = clamp(r[k] as number, 0, 1e6);
   }
   return { cs: cs as unknown as ClientStats };
+}
+
+/** The correction records that are well formed (the right count of finite numbers, clamped), at most `MAX_CORRECTIONS_PER_PING`. */
+function parseCorrections(raw: unknown): { fix?: number[][] } {
+  if (!Array.isArray(raw)) return {};
+  const out: number[][] = [];
+  for (const item of raw.slice(0, MAX_CORRECTIONS_PER_PING)) {
+    if (!Array.isArray(item) || item.length !== CORRECTION_KEYS.length || !item.every(isNum)) continue;
+    out.push(item.map((x: number) => clamp(x, -1e7, 1e7)));
+  }
+  return out.length > 0 ? { fix: out } : {};
 }
 
 export const encode = (msg: ServerMsg | ClientMsg): string => JSON.stringify(msg);

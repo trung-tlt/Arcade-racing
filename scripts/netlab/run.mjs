@@ -10,7 +10,7 @@
 //          --baseline file.json (print the change against an earlier run)  --save-baseline file.json
 import { chromium } from '@playwright/test';
 import { spawn, execSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { PROFILES, startProxy } from './impair.mjs';
 
 const arg = (name, def) => {
@@ -232,6 +232,9 @@ async function scenario(browser, profileName, track) {
       console.log('  server log events:', JSON.stringify(hist));
       for (const l of lines) if (l.event === 'car_wrecked') console.log('   ', JSON.stringify(l));
     }
+    // NETLAB_SERVERLOG=<file>: keep the server's log lines (read them with scripts/netlog-summary.mjs).
+    if (process.env.NETLAB_SERVERLOG)
+      appendFileSync(process.env.NETLAB_SERVERLOG, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const samples = lines.filter((l) => l.event === 'race_sample');
     const serverSamples = lines.filter((l) => l.event === 'server_sample');
     const missed = samples.flatMap((s) => s.players.map((p) => p.missed));

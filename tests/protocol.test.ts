@@ -3,6 +3,8 @@ import { dataHash } from '../src/shared/dataHash';
 import {
   MAX_MESSAGE_CHARS,
   PROTOCOL_VERSION,
+  decodeCorrection,
+  encodeCorrection,
   parseClientMessage,
   parseServerMessage,
   sanitizeName,
@@ -80,6 +82,46 @@ describe('client message validation', () => {
     expect(huge.ok && huge.msg.t === 'ping' && huge.msg.cs?.frames).toBe(1e6);
     const partial = ok({ t: 'ping', c: 5, cs: { sec: 2 } });
     expect(partial.ok && partial.msg).toEqual({ t: 'ping', c: 5 });
+  });
+
+  it('a ping carries at most 4 well-formed correction records; malformed ones are dropped', () => {
+    const f = {
+      tick: 900,
+      kind: 2,
+      errM: 4.1,
+      errDeg: 3.2,
+      fwd: -3.9,
+      lat: 1.1,
+      up: 0.2,
+      dvFwd: -2,
+      dvLat: 0.5,
+      dvUp: 0,
+      spd: 78,
+      sfl: 32,
+      lfl: 0,
+      lead: 9,
+      since: 40,
+      near: 0,
+    };
+    const a = encodeCorrection(f);
+    const bad = [...a];
+    bad[2] = Number.NaN;
+    const good = ok({ t: 'ping', c: 5, fix: [a, bad, a.slice(1), a, a, a, a] });
+    // The first 4 are read; the NaN one and the short one are dropped.
+    expect(good.ok && good.msg.t === 'ping' && good.msg.fix?.length).toBe(2);
+    expect(good.ok && good.msg.t === 'ping' && good.msg.fix?.map(decodeCorrection)[0]).toEqual(f);
+    const none = ok({ t: 'ping', c: 5, fix: 'nope' });
+    expect(none.ok && none.msg).toEqual({ t: 'ping', c: 5 });
+    // Four records next to a full stats block still fit in one message.
+    const cs = { sec: 2.03, frames: 121, hitches: 0, over50: 30, snaps: 9, maxErrM: 22.41, nearOver50: 3, holds: 2 };
+    const full = {
+      t: 'ping',
+      c: 123456.789,
+      rtt: 95,
+      cs: { ...cs, catchUps: 4, interpMs: 250, deep: 1 },
+      fix: Array(4).fill(a),
+    };
+    expect(JSON.stringify(full).length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
   });
 
   it('a settings message carries the bots toggle as a boolean only', () => {

@@ -108,7 +108,55 @@ for (const rm of rooms.values()) {
       );
     }
   }
-  void ev;
+  // The clients' worst corrections in detail: where the error points, how fast, which flags disagreed.
+  const fixes = new Map();
+  for (const e of ev('client_fix')) {
+    const list = fixes.get(e.name) ?? [];
+    for (const f of e.fix) list.push({ ...f, at: e.at, car: e.car });
+    fixes.set(e.name, list);
+  }
+  const FLAGS = [
+    [2, 'air'],
+    [16, 'brake'],
+    [32, 'nitro'],
+    [64, 'drift'],
+  ];
+  const flagNames = (fl) =>
+    FLAGS.filter(([b]) => fl & b)
+      .map(([, n]) => n)
+      .join('+') || '-';
+  const count = (xs, key) => {
+    const m = new Map();
+    for (const x of xs) m.set(key(x), (m.get(key(x)) ?? 0) + 1);
+    return [...m]
+      .sort((x, y) => y[1] - x[1])
+      .map(([k, n]) => `${k} ${n}`)
+      .join(', ');
+  };
+  const axis = (f) =>
+    [
+      ['fwd', Math.abs(f.fwd)],
+      ['lat', Math.abs(f.lat)],
+      ['up', Math.abs(f.up)],
+    ].sort((x, y) => y[1] - x[1])[0][0];
+  for (const [name, list] of fixes) {
+    const snaps = list.filter((f) => f.kind >= 2);
+    // Airborne, braking, nitro and drift bits only.
+    const mismatch = list.filter((f) => f.lfl >= 0 && (f.lfl & 114) !== (f.sfl & 114));
+    console.log(
+      `  ${name.padEnd(14)} detailed corrections ${list.length} (snaps ${snaps.length}, forced ${list.filter((f) => f.kind === 3).length}) | main axis: ${count(list, axis)} | flags differ in ${mismatch.length} (${count(mismatch, (f) => `srv ${flagNames(f.sfl)} / ours ${flagNames(f.lfl)}`)}) | chained snaps (<1 s after the last) ${snaps.filter((f) => f.since >= 0 && f.since < 60).length} | speed p50 ${pct(
+        list.map((f) => f.spd),
+        0.5,
+      )} m/s | lead p50 ${pct(
+        list.map((f) => f.lead),
+        0.5,
+      )} ticks`,
+    );
+    for (const f of [...list].sort((a, b) => b.errM - a.errM).slice(0, 5))
+      console.log(
+        `  ${''.padEnd(14)}   ${f.at.slice(11, 19)} tick ${f.tick} ${['', 'smooth', 'SNAP', 'FORCED'][f.kind]} ${f.errM} m (fwd ${f.fwd} lat ${f.lat} up ${f.up}; dv fwd ${f.dvFwd} lat ${f.dvLat} up ${f.dvUp}) ${f.errDeg}° at ${f.spd} m/s, lead ${f.lead}, srv ${flagNames(f.sfl)} ours ${f.lfl < 0 ? '?' : flagNames(f.lfl)}, ${f.since < 0 ? 'first snap' : `${f.since} ticks after last snap`}${f.near ? ', car near' : ''}`,
+      );
+  }
 }
 if (servers.length) {
   const p99 = servers.map((s) => s.tickMsP99);

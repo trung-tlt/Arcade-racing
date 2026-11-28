@@ -42,6 +42,15 @@ const DELAY_FALL_PER_SNAP = 0.0004;
 export interface ReconcileLogEntry extends ReconcileResult {
   nearOther: boolean;
   tick: number;
+  /** Diagnostics: ticks the local sim was ahead, the server car's speed (m/s) and flags, our own flags at that tick
+   * (-1 unknown), and ticks since the previous hard snap (-1 none yet). */
+  lead?: number;
+  spd?: number;
+  /** The server car's rotation, to split the error into forward / lateral / vertical. */
+  sq?: [number, number, number, number];
+  sfl?: number;
+  lfl?: number;
+  sinceSnap?: number;
 }
 
 /**
@@ -100,6 +109,10 @@ export class OnlineSession {
   /** The own tank per local tick, with the total adopted from the server by then (so a snapshot compares like with like). */
   private readonly nitroHist = new Map<number, { bars: number; adj: number }>();
   private nitroAdj = 0;
+  /** The own car's snapshot-style flags (`FLAG_*`) right now, for the correction log; and those flags per local tick. */
+  ownFlags: (() => number) | null = null;
+  private readonly flagHist = new Map<number, number>();
+  private lastSnapTick = -1;
 
   constructor(
     readonly selfId: string,
@@ -175,11 +188,23 @@ export class OnlineSession {
       this.nitroHist.clear();
       if (this.nitro) this.nitro.bars = c.nb;
       this.log.push({ kind: 'snap', errM: 0, errRad: 0, nearOther: false, tick: m.tick });
+      this.lastSnapTick = -1;
     } else {
       const res = this.reconciler.onSnapshot(m.tick, c, body, this.localTick, this.clientAuthority);
       this.reconcileNitro(m.tick, c.nb);
       const near = m.cars.some((o) => o.id !== c.id && Math.hypot(o.p[0] - c.p[0], o.p[2] - c.p[2]) < 9);
-      this.log.push({ ...res, nearOther: near, tick: m.tick });
+      this.log.push({
+        ...res,
+        nearOther: near,
+        tick: m.tick,
+        lead: this.localTick - m.tick,
+        spd: Math.hypot(c.v[0], c.v[1], c.v[2]),
+        sq: c.q,
+        sfl: c.fl,
+        lfl: this.flagHist.get(m.tick) ?? -1,
+        sinceSnap: this.lastSnapTick >= 0 ? m.tick - this.lastSnapTick : -1,
+      });
+      if (res.kind === 'snap') this.lastSnapTick = m.tick;
     }
     this.ownRs = c.rs;
   }
@@ -272,6 +297,10 @@ export class OnlineSession {
   afterStep(localTick: number): void {
     this.localTick = localTick;
     if (this.body) this.reconciler.record(localTick, this.body);
+    if (this.ownFlags) {
+      this.flagHist.set(localTick, this.ownFlags());
+      this.flagHist.delete(localTick - NITRO_HISTORY_TICKS);
+    }
     if (this.nitro) {
       this.nitroHist.set(localTick, { bars: this.nitro.bars, adj: this.nitroAdj });
       this.nitroHist.delete(localTick - NITRO_HISTORY_TICKS);

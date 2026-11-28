@@ -59,6 +59,11 @@ export interface ReconcileResult {
   /** Position error (m) found against the prediction at the acked input. */
   errM: number;
   errRad: number;
+  /** Server minus prediction at the acked tick: position (m) and velocity (m/s), world axes (absent when unknown). */
+  ep?: V3;
+  ev?: V3;
+  /** A hard snap asked for by `requestSnap` although the error was under `snapM`. */
+  forced?: boolean;
 }
 
 const qmul = (a: Q4, b: Q4): Q4 => [
@@ -147,6 +152,7 @@ export class Reconciler {
     const errM = Math.hypot(ep[0], ep[1], ep[2]);
     const eq = qnorm(qmul(srv.q as Q4, qconj(predQ)));
     const errRad = qangle(eq);
+    const ev: V3 = [srv.v[0] - predV[0], srv.v[1] - predV[1], srv.v[2] - predV[2]];
 
     // Observe only (client-authority mode): measure how far the server's car is from ours, correct nothing.
     if (observeOnly) {
@@ -154,23 +160,24 @@ export class Reconciler {
       this.pendingV = [0, 0, 0];
       this.pendingQ = IDENT;
       const kind = errM > this.cfg.snapM ? 'snap' : errM > this.cfg.deadbandM ? 'smooth' : 'none';
-      return { kind, errM, errRad };
+      return { kind, errM, errRad, ep, ev };
     }
     if (errM > this.cfg.snapM || this.forceSnap) {
+      const forced = errM <= this.cfg.snapM;
       this.forceSnap = false;
       body.set(this.advanced(srv, Math.max(0, localTick - tick)));
       this.hist.length = 0;
       this.pendingP = [0, 0, 0];
       this.pendingV = [0, 0, 0];
       this.pendingQ = IDENT;
-      return { kind: 'snap', errM, errRad };
+      return { kind: 'snap', errM, errRad, ep, ev, forced };
     }
     const moveP = errM > this.cfg.deadbandM;
     const moveQ = errRad > this.cfg.deadbandRad;
-    this.pendingP = moveP ? ep : [0, 0, 0];
-    this.pendingV = moveP ? [srv.v[0] - predV[0], srv.v[1] - predV[1], srv.v[2] - predV[2]] : [0, 0, 0];
+    this.pendingP = moveP ? [...ep] : [0, 0, 0];
+    this.pendingV = moveP ? [...ev] : [0, 0, 0];
     this.pendingQ = moveQ ? eq : IDENT;
-    return { kind: moveP || moveQ ? 'smooth' : 'none', errM, errRad };
+    return { kind: moveP || moveQ ? 'smooth' : 'none', errM, errRad, ep, ev };
   }
 
   /** Hard-snap to the server's car at the next snapshot whatever the error (the predicted car is stuck inside the road). */

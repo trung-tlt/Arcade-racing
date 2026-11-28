@@ -4,6 +4,7 @@ import {
   REMATCH_SECONDS,
   SIM_HZ,
   SNAPSHOT_EVERY_TICKS,
+  decodeCorrection,
   encode,
   round,
   type ClientMsg,
@@ -387,6 +388,9 @@ export class Room {
           player.cs = addClientStats(player.cs, msg.cs);
           if (msg.cs.deep > 0) this.noteClientDeep(player, msg.cs.deep);
         }
+        // The client's worst own-car corrections since its last ping, in detail (only while racing).
+        if (msg.fix && this.phase === 'racing')
+          this.note('client_fix', { name: player.name, car: player.car, fix: msg.fix.map(decodeCorrection) });
         this.send(player, { t: 'pong', c: msg.c, s: Date.now() });
         return null;
       case 'leave':

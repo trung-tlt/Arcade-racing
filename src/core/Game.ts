@@ -35,10 +35,13 @@ import type { BodyState, ReconcileBody } from '../net/Reconciler';
 import {
   FLAG_AIRBORNE,
   FLAG_BRAKING,
+  FLAG_DRIFTING,
   FLAG_GUN_LOCKED,
   FLAG_INVULNERABLE,
   FLAG_NITRO,
   FLAG_WRECKED,
+  MAX_CORRECTIONS_PER_PING,
+  type ClientCorrection,
   type ClientStats,
   type NetEvent,
   type PoseFrame,
@@ -528,6 +531,14 @@ export class Game {
     this.ownBody = rapierBody(this.car.physics.body);
     this.online?.session.setBody(this.ownBody);
     this.online?.session.setNitro(this.car.physics.nitro);
+    if (this.online) {
+      const ph = this.car.physics;
+      this.online.session.ownFlags = () =>
+        (ph.airborne ? FLAG_AIRBORNE : 0) |
+        (ph.braking ? FLAG_BRAKING : 0) |
+        (ph.nitroActive ? FLAG_NITRO : 0) |
+        (ph.drifting ? FLAG_DRIFTING : 0);
+    }
     this.spawnPoses.set('player', grid);
     this.setupFirstPerson();
 
@@ -1896,7 +1907,7 @@ export class Game {
   }
 
   /** The window since the last ping, for the server's log; null when nothing was drawn (a hidden tab). */
-  private takeClientStats(): ClientStats | null {
+  private takeClientStats(): { cs: ClientStats; fix?: ClientCorrection[] } | null {
     const net = this.online;
     const w = this.statWin;
     if (!net || w.frames === 0) return null;
@@ -1918,7 +1929,44 @@ export class Game {
       deep: w.deep,
     };
     Object.assign(w, { sec: 0, frames: 0, hitches: 0, holds, catchUps, deep: 0 });
-    return out;
+    // The worst corrections in detail (hard snaps first): the server logs them so a lag report shows what went wrong.
+    const worst = recon
+      .filter((r) => r.ep && r.ev && r.sq && (r.kind === 'snap' || r.errM > 0.5))
+      .sort((a, b) => Number(b.kind === 'snap') - Number(a.kind === 'snap') || b.errM - a.errM)
+      .slice(0, MAX_CORRECTIONS_PER_PING);
+    if (worst.length === 0) return { cs: out };
+    const r2 = (x: number): number => +x.toFixed(2);
+    const local = { x: 0, y: 0, z: 0 };
+    const fix = worst.map((r): ClientCorrection => {
+      const [qx, qy, qz, qw] = r.sq as [number, number, number, number];
+      const inv = { x: -qx, y: -qy, z: -qz, w: qw };
+      const [px, py, pz] = r.ep as [number, number, number];
+      rotateBy(px, py, pz, inv, local);
+      const fwd = local.z;
+      const lat = local.x;
+      const up = local.y;
+      const [vx, vy, vz] = r.ev as [number, number, number];
+      rotateBy(vx, vy, vz, inv, local);
+      return {
+        tick: r.tick,
+        kind: r.kind !== 'snap' ? 1 : r.forced ? 3 : 2,
+        errM: r2(r.errM),
+        errDeg: r2((r.errRad * 180) / Math.PI),
+        fwd: r2(fwd),
+        lat: r2(lat),
+        up: r2(up),
+        dvFwd: r2(local.z),
+        dvLat: r2(local.x),
+        dvUp: r2(local.y),
+        spd: r2(r.spd ?? 0),
+        sfl: r.sfl ?? 0,
+        lfl: r.lfl ?? -1,
+        lead: r.lead ?? 0,
+        since: r.sinceSnap ?? -1,
+        near: r.nearOther ? 1 : 0,
+      };
+    });
+    return { cs: out, fix };
   }
 
   /** Feed the F8 panel: every frame's duration, and a fresh sample about twice a second. */

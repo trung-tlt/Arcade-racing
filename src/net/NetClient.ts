@@ -1,8 +1,11 @@
 import { RollingWindow } from './RollingWindow';
 import {
+  MAX_MESSAGE_CHARS,
   PROTOCOL_VERSION,
   encode,
+  encodeCorrection,
   parseServerMessage,
+  type ClientCorrection,
   type ClientMsg,
   type ClientStats,
   type PoseFrame,
@@ -45,7 +48,7 @@ export class NetClient {
   /** Round-trip time in ms (smoothed). */
   pingMs = 0;
   /** Read (and reset) by each ping: what the game saw since the last one. */
-  statsProvider: (() => ClientStats | null) | null = null;
+  statsProvider: (() => { cs: ClientStats; fix?: ClientCorrection[] } | null) | null = null;
   /** server clock minus client clock, ms. */
   clockOffsetMs = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -61,13 +64,22 @@ export class NetClient {
       const ws = new this.Ctor(this.url);
       this.ws = ws;
       ws.onopen = () => {
-        const ping = (): void =>
-          this.send({
+        const ping = (): void => {
+          const { cs, fix } = this.statsProvider?.() ?? {};
+          const msg: Extract<ClientMsg, { t: 'ping' }> = {
             t: 'ping',
             c: performance.now(),
             ...(this.pingMs > 0 ? { rtt: Math.round(this.pingMs) } : {}),
-            ...this.statsPart(),
-          });
+            ...(cs ? { cs } : {}),
+            ...(fix && fix.length > 0 ? { fix: fix.map(encodeCorrection) } : {}),
+          };
+          // The server drops (and can disconnect on) an over-long message: shed correction records until it fits.
+          while (msg.fix && encode(msg).length > MAX_MESSAGE_CHARS) {
+            msg.fix.pop();
+            if (msg.fix.length === 0) delete msg.fix;
+          }
+          this.send(msg);
+        };
         this.pingTimer = setInterval(ping, 2000);
         resolve();
       };
@@ -151,11 +163,6 @@ export class NetClient {
   close(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close();
-  }
-
-  private statsPart(): { cs?: ClientStats } {
-    const cs = this.statsProvider?.();
-    return cs ? { cs } : {};
   }
 
   private send(m: ClientMsg): void {
