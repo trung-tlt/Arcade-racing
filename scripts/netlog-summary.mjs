@@ -56,12 +56,13 @@ for await (const line of createInterface({ input })) {
             maxErrM: 0,
             holds: 0,
             catchUps: 0,
+            deep: 0,
             interp: [],
           });
           c.sec += p.client.sec;
           c.frames += p.client.fps * p.client.sec;
           for (const k of ['hitches', 'over50', 'nearOver50', 'snaps', 'holds', 'catchUps', 'deep'])
-            c[k] += p.client[k];
+            c[k] += p.client[k] ?? 0;
           c.maxErrM = Math.max(c.maxErrM, p.client.maxErrM);
           c.interp.push(p.client.interpMs);
         }
