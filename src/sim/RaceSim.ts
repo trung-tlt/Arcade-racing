@@ -162,6 +162,7 @@ export class RaceSim {
     this.line = line;
     const world = new RAPIER.World({ x: 0, y: HANDLING.world.gravity, z: 0 });
     world.timestep = STEP;
+    world.integrationParameters.maxCcdSubsteps = HANDLING.world.ccdMaxSubsteps;
     this.world = world;
     const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, (def.groundY ?? 0) - 0.5, 0));
     world.createCollider(

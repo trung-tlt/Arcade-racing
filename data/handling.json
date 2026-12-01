@@ -1,7 +1,9 @@
 {
   "world": {
     "gravity": -15,
-    "groundFriction": 1
+    "groundFriction": 1,
+    "ccdMaxSubsteps": 0,
+    "softCcdPredictionM": 1.5
   },
   "body": {
     "comY": 0.25,

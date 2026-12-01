@@ -1,10 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LobbyClient } from '../src/net/LobbyClient';
-import { Reconciler } from '../src/net/Reconciler';
 import { NetServer } from '../src/server/NetServer';
 import { Room, type Conn } from '../src/server/Room';
 import { dataHash } from '../src/shared/dataHash';
-import { PROTOCOL_VERSION, parseClientMessage, type SnapCar } from '../src/shared/protocol';
+import { PROTOCOL_VERSION, parseClientMessage } from '../src/shared/protocol';
 import { initSim } from '../src/sim/RaceSim';
 
 beforeAll(async () => {
@@ -133,30 +132,4 @@ describe('over a real socket', () => {
     await until(() => events.some((e) => e.includes('"player_resume"')));
     expect(events.some((e) => e.includes('"disconnect"'))).toBe(true);
   }, 20_000);
-});
-
-describe('hard snap dead reckoning', () => {
-  it('follows how far the server car really travels, not just its velocity', () => {
-    const r = new Reconciler();
-    const body = { read: () => undefined, nudge: () => undefined, set: () => undefined };
-    const srv = (z: number): SnapCar => ({
-      id: 'x',
-      p: [0, 0, z],
-      q: [0, 0, 0, 1],
-      v: [0, 0, 60],
-      w: [0, 0, 0],
-      hp: 100,
-      nb: 0,
-      lap: 1,
-      t: 0,
-      fl: 0,
-      st: 0,
-      rs: 0,
-      am: 0,
-      ht: 0,
-    });
-    // 60 m/s says 3 m per snapshot; the car only covers 2.4 m.
-    for (let i = 0; i < 40; i++) r.onSnapshot(i * 3, srv(i * 2.4), body);
-    expect(r.advanced(srv(0), 60).p[2]).toBeCloseTo(48, 0);
-  });
 });

@@ -13,7 +13,7 @@
     "roadY": 0.03,
     "barrierSpacingM": 3,
     "barrierOffsetM": 0.3,
-    "wallColliderHeightM": 1.6,
+    "wallColliderHeightM": 4,
     "wallColliderThicknessM": 1.6,
     "projectWindowSamples": 40,
     "roadTextureRepeatM": 18,

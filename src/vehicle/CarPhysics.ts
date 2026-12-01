@@ -192,7 +192,9 @@ export class CarPhysics {
         .setLinearDamping(h.body.linearDamping)
         .setAngularDamping(this.tp.angularDamping)
         .setCanSleep(false)
-        .setCcdEnabled(true),
+        // Not hard CCD: it cut steps short against the road (the car kept its velocity but barely moved). Soft CCD
+        // predicts contacts instead, and the side walls are tall enough that cars do not go over them.
+        .setSoftCcdPrediction(h.world.softCcdPredictionM),
     );
 
     const m = def.massKg;

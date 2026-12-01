@@ -394,6 +394,7 @@ export class Game {
   private buildWorld(): void {
     this.world = new RAPIER.World({ x: 0, y: HANDLING.world.gravity, z: 0 });
     this.world.timestep = STEP;
+    this.world.integrationParameters.maxCcdSubsteps = HANDLING.world.ccdMaxSubsteps;
     this.path = new TrackPath(
       relaxTightBends(this.trackDef.spline.points, RACE.track.minTurnRadiusM),
       RACE.track.sampleSpacingM,
