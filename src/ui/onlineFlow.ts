@@ -189,6 +189,7 @@ export class OnlineFlow {
       onView: (v) => this.onView(v),
       onGrid: (grid, track, laps) => this.onGrid(grid, track, laps),
       onSnapshot: (m) => this.session?.onSnapshot(m, performance.now() / 1000),
+      onReconnecting: (on) => this.overlay.reconnecting(on),
       onClosed: () => this.onClosed(),
     });
     // Cancelled while connecting: drop the seat that just opened.

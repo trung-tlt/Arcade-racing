@@ -160,6 +160,8 @@ export type ClientMsg =
       laps?: number;
       mode?: JoinMode;
     }
+  /** First message of a new connection that takes back a dropped seat; `token` came with that seat's `welcome`. */
+  | { t: 'resume'; v: number; hash: string; room: string; token: string }
   | { t: 'ready'; ready: boolean }
   | { t: 'car'; car: string }
   | { t: 'settings'; track?: string; laps?: number; bots?: boolean }
@@ -278,7 +280,18 @@ export interface RematchState {
 }
 
 export type ServerMsg =
-  | { t: 'welcome'; id: string; room: string; tick: number; ms: number; track: string; laps: number; hz: number }
+  | {
+      t: 'welcome';
+      id: string;
+      room: string;
+      tick: number;
+      ms: number;
+      track: string;
+      laps: number;
+      hz: number;
+      /** Secret of this seat, for `resume`. */
+      token?: string;
+    }
   /** `v` is the server's protocol version, so a client can say "this room runs v2 and you have v1". */
   | { t: 'reject'; reason: RejectReason; v?: number }
   | {
@@ -424,6 +437,12 @@ export function parseClientMessage(raw: string): ParseResult<ClientMsg> {
           ...(mode ? { mode } : {}),
         },
       };
+    }
+    case 'resume': {
+      if (!isNum(m.v) || typeof m.hash !== 'string' || m.hash.length > 16) return bad;
+      if (typeof m.room !== 'string' || m.room.length > MAX_ROOM_CODE_CHARS) return bad;
+      if (typeof m.token !== 'string' || m.token.length === 0 || m.token.length > 64) return bad;
+      return { ok: true, msg: { t: 'resume', v: m.v, hash: m.hash, room: m.room, token: m.token } };
     }
     case 'ready':
       return typeof m.ready === 'boolean' ? { ok: true, msg: { t: 'ready', ready: m.ready } } : bad;

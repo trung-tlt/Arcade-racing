@@ -332,6 +332,15 @@ export class RaceSim {
     e.driver = this.makeDriver(e, false, skill);
   }
 
+  /** A dropped player is back: their car takes their inputs again. */
+  handToHuman(id: string): void {
+    const e = this.byId.get(id);
+    if (!e || e.kind !== 'ai') return;
+    e.kind = 'human';
+    e.driver = null;
+    e.input = { ...IDLE_CONTROLS };
+  }
+
   /**
    * The tick count (server time in ticks) a human's client was drawing the other cars at when it made the frame being
    * applied. Hitscan from that car is resolved against the others as they were then, within `maxRewindMs`.

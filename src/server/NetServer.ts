@@ -17,7 +17,7 @@ import {
 } from '../shared/protocol';
 import { initSim } from '../sim/RaceSim';
 import { WindowLimiter, clientIp, guardedSend } from './limits';
-import { Room, type Player } from './Room';
+import { Room, type Conn, type Player } from './Room';
 import { SampleWindow, levelEnabled, logLine, promText, type LogLevel, type PromSample } from './metrics';
 
 export interface NetServerOptions {
@@ -62,6 +62,16 @@ interface Session {
   player: Player | null;
   lastMsgAt: number;
   joinTimer: NodeJS.Timeout;
+  /** Why the server ended this connection (null: it did not; the client or the network did). */
+  dropped: string | null;
+  device: string;
+}
+
+/** A coarse "OS browser" label from the User-Agent, enough to tell a phone from a laptop in a disconnect log. */
+function deviceOf(ua: string): string {
+  const os = /iPhone|iPad|Android|Windows|Mac OS|Linux/.exec(ua)?.[0] ?? 'other';
+  const browser = /Edg|CriOS|FxiOS|Firefox|Chrome|Safari/.exec(ua)?.[0] ?? 'other';
+  return `${os} ${browser}`;
 }
 
 /** WebSocket front end: connection limits, validation, rooms and the fixed 60 Hz loop. */
@@ -149,6 +159,7 @@ export class NetServer {
       this.onConnection(
         ws,
         clientIp(req.socket.remoteAddress ?? 'unknown', Array.isArray(xff) ? xff[0] : xff, this.opts.trustProxy),
+        deviceOf(req.headers['user-agent'] ?? ''),
       );
     });
   }
@@ -340,7 +351,7 @@ export class NetServer {
   /** A room threw: close it and its players, never the process. */
   private dropRoom(room: Room, why: string): void {
     this.opts.log(`room ${room.code} dropped (${why})`);
-    for (const s of this.sessions) if (s.room === room) s.ws.terminate();
+    for (const s of this.sessions) if (s.room === room) this.drop(s, 'room_error');
     room.dispose();
     this.rooms.delete(room.code);
     this.roomOwner.delete(room);
@@ -406,7 +417,7 @@ export class NetServer {
 
   private reapRooms(): void {
     for (const [code, room] of this.rooms) {
-      if (room.humanCount === 0) {
+      if (room.humanCount === 0 && !room.hasAway) {
         for (const n of room.drainNotes()) this.logEvent('info', n.event, { room: code, ...n.fields });
         room.dispose();
         this.rooms.delete(code);
@@ -463,7 +474,13 @@ export class NetServer {
     }
   }
 
+  private drop(s: Session, why: string): void {
+    s.dropped ??= why;
+    s.ws.terminate();
+  }
+
   private reject(ws: WebSocket, reason: RejectReason): void {
+    for (const s of this.sessions) if (s.ws === ws) s.dropped ??= `reject:${reason}`;
     this.rejects.set(reason, (this.rejects.get(reason) ?? 0) + 1);
     this.logEvent(reason === 'rate' ? 'warn' : 'debug', 'reject', { reason });
     ws.send(encode({ t: 'reject', reason, v: PROTOCOL_VERSION }));
@@ -476,7 +493,7 @@ export class NetServer {
     this.reject(s.ws, reason);
   }
 
-  private onConnection(ws: WebSocket, ip: string): void {
+  private onConnection(ws: WebSocket, ip: string, device: string): void {
     const n = this.perIp.get(ip) ?? 0;
     if (n >= this.opts.maxConnectionsPerIp || this.sessions.size >= this.opts.maxConnections) {
       this.rejects.set('ip_limit', (this.rejects.get('ip_limit') ?? 0) + 1);
@@ -491,11 +508,13 @@ export class NetServer {
       room: null,
       player: null,
       lastMsgAt: Date.now(),
-      joinTimer: setTimeout(() => ws.terminate(), this.opts.joinTimeoutMs),
+      joinTimer: setTimeout(() => this.drop(session, 'join_timeout'), this.opts.joinTimeoutMs),
+      dropped: null,
+      device,
     };
     this.sessions.add(session);
     const idle = setInterval(() => {
-      if (Date.now() - session.lastMsgAt > this.opts.idleTimeoutMs) ws.terminate(); // a half-open peer never answers a close frame
+      if (Date.now() - session.lastMsgAt > this.opts.idleTimeoutMs) this.drop(session, 'idle'); // a half-open peer never answers a close frame
     }, 5_000);
 
     ws.on('message', (data, isBinary) => {
@@ -506,17 +525,70 @@ export class NetServer {
       } catch (err) {
         // A bug a message can trigger costs that player their connection, never the process or the other rooms.
         this.opts.log(`message handler failed: ${String(err)}`);
-        ws.terminate();
+        this.drop(session, 'handler_error');
       }
     });
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
+      // Every seated player's disconnect, with who ended it. `code` 1001: the page was closed or reloaded; 1005: the
+      // client closed on purpose; 1006 with no `server` reason: the network or the browser tab died.
+      if (session.room && session.player)
+        this.logEvent('info', 'disconnect', {
+          room: session.room.code,
+          name: session.player.name,
+          phase: session.room.phase,
+          code,
+          reason: reason.toString().slice(0, 60),
+          server: session.dropped,
+          quietMs: Date.now() - session.lastMsgAt,
+          device: session.device,
+        });
       clearInterval(idle);
       clearTimeout(session.joinTimer);
       this.sessions.delete(session);
       this.perIp.set(ip, Math.max(0, (this.perIp.get(ip) ?? 1) - 1));
-      if (session.room && session.player) session.room.leave(session.player);
+      if (session.room && session.player) {
+        // A clean close (the page closed or reloaded, or the client hung up) cannot resume: its token is gone. Only a
+        // cut connection (1006: network, dead tab, or this server dropping it) has its seat held.
+        const clean = session.dropped === null && (code === 1000 || code === 1001 || code === 1005);
+        if (clean) session.room.leave(session.player);
+        else session.room.disconnect(session.player);
+      }
     });
-    ws.on('error', () => ws.terminate());
+    ws.on('error', (err) => this.drop(session, `socket_error:${err.message.slice(0, 60)}`));
+  }
+
+  private connOf(s: Session): Conn {
+    return {
+      send: (text: string): void => {
+        if (s.ws.readyState !== s.ws.OPEN) return;
+        this.bytesOut += text.length; // the wire is ASCII JSON, so characters are bytes
+        if (text.startsWith('{"t":"snap"')) this.snapsOut++;
+        if (s.ws.bufferedAmount > this.opts.maxBufferedBytes) s.dropped ??= 'slow_reader';
+        guardedSend(s.ws, text, this.opts.maxBufferedBytes);
+      },
+      close: (): void => s.ws.close(),
+    };
+  }
+
+  /** A new connection takes back a seat that dropped. Guessing tokens counts against the same budget as codes. */
+  private onResume(s: Session, msg: Extract<ClientMsg, { t: 'resume' }>): void {
+    if (this.failedJoins.blocked(s.ip)) return this.reject(s.ws, 'rate');
+    if (msg.v !== PROTOCOL_VERSION) return this.reject(s.ws, 'version');
+    if (msg.hash !== this.hash) return this.reject(s.ws, 'data');
+    const room = this.rooms.get(msg.room);
+    const player = room?.seatOf(msg.token);
+    if (!room || !player) return this.rejectJoin(s, 'join', 'not_found');
+    // The old socket may still look open (the client noticed the drop first): it must not take the seat down with it.
+    for (const old of this.sessions) {
+      if (old === s || old.player !== player || old.room !== room) continue;
+      old.room = null;
+      old.player = null;
+      this.drop(old, 'replaced');
+    }
+    clearTimeout(s.joinTimer);
+    s.room = room;
+    s.player = player;
+    room.resume(player, this.connOf(s));
   }
 
   private onMessage(s: Session, raw: string): void {
@@ -524,6 +596,7 @@ export class NetServer {
     if (!parsed.ok) return this.reject(s.ws, 'bad_message');
     const msg = parsed.msg;
     if (!s.player) {
+      if (msg.t === 'resume') return this.onResume(s, msg);
       if (msg.t !== 'join') return this.reject(s.ws, 'bad_message');
       if (msg.mode === undefined && !this.opts.legacyJoin) return this.reject(s.ws, 'bad_message');
       // Codes are 32^6 ~ 1e9 and checked by an oracle (`not_found`): cap how often one address may miss.
@@ -531,16 +604,7 @@ export class NetServer {
       const found = this.pickRoom(msg, s.ip);
       if (typeof found === 'string') return this.rejectJoin(s, msg.mode, found);
       const room = found;
-      const conn = {
-        send: (text: string): void => {
-          if (s.ws.readyState !== s.ws.OPEN) return;
-          this.bytesOut += text.length; // the wire is ASCII JSON, so characters are bytes
-          if (text.startsWith('{"t":"snap"')) this.snapsOut++;
-          guardedSend(s.ws, text, this.opts.maxBufferedBytes);
-        },
-        close: (): void => s.ws.close(),
-      };
-      const seated = room.join(conn, msg);
+      const seated = room.join(this.connOf(s), msg);
       if (typeof seated === 'string') return this.rejectJoin(s, msg.mode, seated);
       clearTimeout(s.joinTimer);
       s.room = room;

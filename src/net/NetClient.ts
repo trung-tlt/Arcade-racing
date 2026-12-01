@@ -52,6 +52,12 @@ export class NetClient {
   /** server clock minus client clock, ms. */
   clockOffsetMs = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** The server has seated this connection: until then only `join` / `resume` may be sent. */
+  private seated = false;
+  /** Secret of the seat, from the last `welcome` ('' if the server sent none). */
+  token = '';
+  /** This client has said it finished building the race being loaded (said again after a resume: it may be lost). */
+  built = false;
 
   constructor(
     private readonly url: string,
@@ -63,6 +69,8 @@ export class NetClient {
     return new Promise((resolve, reject) => {
       const ws = new this.Ctor(this.url);
       this.ws = ws;
+      this.seated = false;
+      if (this.pingTimer) clearInterval(this.pingTimer);
       ws.onopen = () => {
         const ping = (): void => {
           const { cs, fix } = this.statsProvider?.() ?? {};
@@ -85,6 +93,7 @@ export class NetClient {
       };
       ws.onerror = () => reject(new Error('connection failed'));
       ws.onclose = (e) => {
+        if (this.ws !== ws) return; // an abandoned attempt: a newer connection has taken over
         this.closeInfo = `${e.code} ${e.reason}`;
         if (this.pingTimer) clearInterval(this.pingTimer);
         this.events.onClose?.();
@@ -98,6 +107,11 @@ export class NetClient {
 
   join(name: string, car: string, room: string, hash: string, track?: string, laps?: number, mode?: JoinMode): void {
     this.send({ t: 'join', v: PROTOCOL_VERSION, hash, name, car, room, track, laps, ...(mode ? { mode } : {}) });
+  }
+
+  /** Take back the seat this client held before the connection dropped. */
+  resume(room: string, hash: string): void {
+    this.send({ t: 'resume', v: PROTOCOL_VERSION, hash, room, token: this.token });
   }
 
   /** Lobby: pick another vehicle. */
@@ -126,6 +140,7 @@ export class NetClient {
   }
 
   ready(ready: boolean): void {
+    if (this.phase === 'loading') this.built = ready;
     this.send({ t: 'ready', ready });
   }
 
@@ -166,6 +181,8 @@ export class NetClient {
   }
 
   private send(m: ClientMsg): void {
+    // Anything but the seating message sent first on a new connection would be refused as a bad message.
+    if (!this.seated && m.t !== 'join' && m.t !== 'resume') return;
     if (this.ws && this.ws.readyState === 1) this.ws.send(encode(m));
   }
 
@@ -173,6 +190,8 @@ export class NetClient {
     switch (m.t) {
       case 'welcome':
         this.id = m.id;
+        this.seated = true;
+        this.token = m.token ?? '';
         this.clockOffsetMs = m.ms - Date.now();
         this.events.onWelcome?.(m);
         break;

@@ -66,6 +66,9 @@ export interface ReconcileResult {
   forced?: boolean;
 }
 
+/** How fast the measured travel share follows each new snapshot (0..1). */
+const TRAVEL_BLEND = 0.2;
+
 const qmul = (a: Q4, b: Q4): Q4 => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
   a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -102,6 +105,9 @@ export class Reconciler {
   private appliedV: V3 = [0, 0, 0];
   private appliedQ: Q4 = IDENT;
   private forceSnap = false;
+  /** The previous snapshot of the own car, and the share of `velocity × time` it has really been travelling. */
+  private last: { tick: number; p: V3; rs: number } | null = null;
+  private travel = 1;
   private readonly scratch: BodyState = { p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0] };
 
   constructor(
@@ -132,6 +138,7 @@ export class Reconciler {
    * got: it runs a few ticks ahead of the server, so a hard snap puts the car where the server's car will be by then.
    */
   onSnapshot(tick: number, srv: SnapCar, body: ReconcileBody, localTick = tick, observeOnly = false): ReconcileResult {
+    this.measureTravel(tick, srv);
     const h0 = this.hist[0];
     const h = h0 && tick >= h0.seq ? this.hist[tick - h0.seq] : undefined;
     if (!h || h.seq !== tick) return { kind: 'unknown', errM: 0, errRad: 0 };
@@ -180,6 +187,20 @@ export class Reconciler {
     return { kind: moveP || moveQ ? 'smooth' : 'none', errM, errRad, ep, ev };
   }
 
+  /**
+   * The physics can move a car less than its velocity says (steps cut short against the road at speed), so dead
+   * reckoning by velocity alone overshoots and every hard snap leads to the next. Follow what the server's car really did.
+   */
+  private measureTravel(tick: number, srv: SnapCar): void {
+    const l = this.last;
+    this.last = { tick, p: [...srv.p], rs: srv.rs };
+    if (!l || l.rs !== srv.rs || tick <= l.tick || tick - l.tick > 30) return;
+    const want = Math.hypot(srv.v[0], srv.v[1], srv.v[2]) * (tick - l.tick) * this.cfg.dtSec;
+    if (want < 0.5) return; // too slow to tell
+    const got = Math.hypot(srv.p[0] - l.p[0], srv.p[1] - l.p[1], srv.p[2] - l.p[2]);
+    this.travel += (Math.min(1, Math.max(0.5, got / want)) - this.travel) * TRAVEL_BLEND;
+  }
+
   /** Hard-snap to the server's car at the next snapshot whatever the error (the predicted car is stuck inside the road). */
   requestSnap(): void {
     this.forceSnap = true;
@@ -190,13 +211,14 @@ export class Reconciler {
    */
   advanced(srv: SnapCar, ticks: number): BodyState {
     const t = ticks * this.cfg.dtSec;
+    const d = t * this.travel;
     let q: Q4 = [...srv.q];
     if (t > 0 && srv.w[1] !== 0) {
       const a = (srv.w[1] * t) / 2;
       q = qnorm(qmul([0, Math.sin(a), 0, Math.cos(a)], q));
     }
     return {
-      p: [srv.p[0] + srv.v[0] * t, srv.p[1] + srv.v[1] * t, srv.p[2] + srv.v[2] * t],
+      p: [srv.p[0] + srv.v[0] * d, srv.p[1] + srv.v[1] * d, srv.p[2] + srv.v[2] * d],
       q,
       v: [...srv.v],
       w: [...srv.w],
@@ -229,6 +251,8 @@ export class Reconciler {
 
   /** Forget everything (the car was respawned locally or the race restarted). */
   reset(): void {
+    this.last = null;
+    this.travel = 1;
     this.hist.length = 0;
     this.forceSnap = false;
     this.pendingP = [0, 0, 0];

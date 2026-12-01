@@ -224,6 +224,10 @@ Design: canvas boards 40–48 (spec, then Online hub, Lobby, name tags and Onlin
   - **Searching:** shows elapsed time only.
 - **Still not designed:** per-player tints, ping in the HUD, and the reconnecting banner. The disconnected tag variant is already designed on board 40.
 
+## Online reconnect
+
+A connection cut during loading / countdown / racing keeps the seat for `online_ui.json → reconnect.graceSec` while the AI drives (`Room.disconnect` / `resume`; the secret token comes with `welcome`). `LobbyClient` retries by itself and shows a banner (not designed yet). A deliberate leave or a clean close (page closed or reloaded) frees the seat at once. The token is in memory only, so a reload cannot resume. The server logs `disconnect` (close code, who ended it, device), `player_away`, `player_resume` and `player_gone`.
+
 ## Driver FPV (cockpit view)
 
 - Camera cycle with **V**: chase → hood → cockpit. **H** cycles HUD full / minimal / off. **C** looks back.
@@ -279,7 +283,7 @@ Emesoft, CaptureMann and CraftMann are real sponsor logos (`public/assets/brand/
 
 ## Not built yet (open an issue before starting)
 
-Career and upgrades, a paint editor, leaderboards, accounts, reconnecting into a race in progress, per-player tints online,
+Career and upgrades, a paint editor, leaderboards, accounts, rejoining a race after the page was reloaded or closed, per-player tints online,
 dynamic weather beyond Phạm Văn Đồng's storm. Multiplayer (v1) is built: see `docs/multiplayer-release-plan.md`.
 
 ## Deploy

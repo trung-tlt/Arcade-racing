@@ -80,6 +80,11 @@ for (const rm of rooms.values()) {
       [
         'player_join',
         'player_leave',
+        'disconnect',
+        'abuse',
+        'player_away',
+        'player_resume',
+        'player_gone',
         'restart',
         'loading_done',
         'finish',

@@ -1,3 +1,4 @@
+import online from '../../data/online_ui.json';
 import { dataHash } from '../shared/dataHash';
 import {
   PROTOCOL_VERSION,
@@ -47,7 +48,9 @@ export interface LobbyEvents {
   /** The server announced the grid: build the race. */
   onGrid?(grid: GridEntry[], track: string, laps: number): void;
   onSnapshot?(m: Extract<ServerMsg, { t: 'snap' }>): void;
-  /** The connection dropped after the room was entered. */
+  /** The connection dropped during a race and is being re-established (true), or the seat is back (false). */
+  onReconnecting?(on: boolean): void;
+  /** The connection dropped after the room was entered, for good. */
   onClosed?(): void;
 }
 
@@ -84,6 +87,8 @@ export function hubErrorOf(reason: RejectReason): HubError {
 export class LobbyClient {
   view: RoomView | null = null;
   private gridAnnounced = false;
+  private left = false;
+  private resuming: { retry: number; giveUp: number; attemptAt: number } | null = null;
 
   private constructor(
     readonly client: NetClient,
@@ -110,9 +115,13 @@ export class LobbyClient {
         resolve(r);
       };
       const timer = setTimeout(() => done({ err: 'down' }), CONNECT_TIMEOUT_MS);
-      client.events.onReject = (reason, v) => done({ err: hubErrorOf(reason), serverV: v });
+      client.events.onReject = (reason, v) => {
+        if (lobby.resuming) lobby.giveUp();
+        else done({ err: hubErrorOf(reason), serverV: v });
+      };
       client.events.onWelcome = (m) => {
         client.id = m.id;
+        if (lobby.resuming) lobby.resumed();
       };
       client.events.onState = (m) => {
         lobby.onState(m);
@@ -123,13 +132,69 @@ export class LobbyClient {
       client.events.onClose = () => {
         // Closing after a reject is the server hanging up on a refused join, not a lost connection.
         if (!settled) done({ err: 'down' });
-        else if (entered) events.onClosed?.();
+        else if (entered) lobby.dropped();
       };
       client.connect().then(
         () => client.join(opts.name, opts.car, opts.room ?? '', dataHash(), opts.track, opts.laps, mode),
         () => done({ err: 'down' }),
       );
     });
+  }
+
+  /** The socket closed under us. Mid-race the server holds the seat for a while, so try to take it back. */
+  private dropped(): void {
+    if (this.left || this.resuming) return; // while resuming, the retry timer drives the next attempt
+    const phase = this.view?.phase;
+    const inRace = phase === 'loading' || phase === 'countdown' || phase === 'racing';
+    if (!inRace || !this.client.token) {
+      this.events.onClosed?.();
+      return;
+    }
+    const { retryEverySec, graceSec } = online.reconnect;
+    this.resuming = {
+      retry: setInterval(() => this.attempt(), retryEverySec * 1000) as unknown as number,
+      giveUp: setTimeout(() => this.giveUp(), graceSec * 1000) as unknown as number,
+      attemptAt: 0,
+    };
+    this.events.onReconnecting?.(true);
+  }
+
+  private attempt(): void {
+    const r = this.resuming;
+    const room = this.view?.code;
+    if (!r || !room) return;
+    // One attempt at a time; a connection that hangs is abandoned for a new one.
+    if (r.attemptAt && performance.now() - r.attemptAt < online.reconnect.attemptTimeoutSec * 1000) return;
+    r.attemptAt = performance.now();
+    this.client.close();
+    this.client.connect().then(
+      () => this.client.resume(room, dataHash()),
+      () => {
+        if (this.resuming) this.resuming.attemptAt = 0;
+      },
+    );
+  }
+
+  private resumed(): void {
+    this.stopResuming();
+    if (this.client.built) this.client.ready(true);
+    this.events.onReconnecting?.(false);
+  }
+
+  private giveUp(): void {
+    if (!this.resuming) return;
+    this.stopResuming();
+    this.left = true;
+    this.client.close();
+    this.events.onReconnecting?.(false);
+    this.events.onClosed?.();
+  }
+
+  private stopResuming(): void {
+    if (!this.resuming) return;
+    clearInterval(this.resuming.retry);
+    clearTimeout(this.resuming.giveUp);
+    this.resuming = null;
   }
 
   private onState(m: Extract<ServerMsg, { t: 'state' }>): void {
@@ -155,6 +220,7 @@ export class LobbyClient {
     if (m.phase === 'loading' && m.grid) {
       if (!this.gridAnnounced) {
         this.gridAnnounced = true;
+        this.client.built = false;
         this.client.snap = null; // a rematch must not start from the last race's final snapshot
         this.events.onGrid?.(m.grid, m.track, m.laps);
       }
@@ -184,6 +250,8 @@ export class LobbyClient {
 
   /** Leave the room and close the socket. */
   leave(): void {
+    this.left = true;
+    this.stopResuming();
     this.client.leave();
     this.client.close();
   }

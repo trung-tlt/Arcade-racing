@@ -355,3 +355,21 @@
     animation: none;
   }
 }
+.orr-reconnect {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 31;
+  pointer-events: none;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: rgba(22, 27, 35, 0.94);
+  border: 1px solid #f2c14e;
+  color: #f2c14e;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.orr-reconnect[hidden] {
+  display: none;
+}

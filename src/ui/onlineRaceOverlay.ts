@@ -22,6 +22,7 @@ const ring = (secLeft: number, total: number): string => {
  */
 export class OnlineRaceOverlay {
   private readonly el = document.createElement('div');
+  private readonly banner = document.createElement('div');
   private loadingStart = 0;
   private view: RoomView | null = null;
   private laps = 0;
@@ -36,6 +37,16 @@ export class OnlineRaceOverlay {
     this.el.setAttribute('role', 'status');
     this.el.setAttribute('aria-live', 'polite');
     document.body.appendChild(this.el);
+    this.banner.className = 'orr-reconnect';
+    this.banner.hidden = true;
+    this.banner.setAttribute('role', 'alert');
+    this.banner.textContent = str('reconnect.banner');
+    document.body.appendChild(this.banner);
+  }
+
+  /** The connection dropped mid-race and the client is taking its seat back (`false`: back, or given up). */
+  reconnecting(on: boolean): void {
+    this.banner.hidden = !on;
   }
 
   /** The grid was announced: show the loading layer until the room leaves `loading`. */
@@ -75,6 +86,7 @@ export class OnlineRaceOverlay {
   }
 
   clear(): void {
+    this.banner.hidden = true;
     window.clearInterval(this.timer);
     this.timer = 0;
     this.mode = 'none';
@@ -161,5 +173,6 @@ export class OnlineRaceOverlay {
   dispose(): void {
     this.clear();
     this.el.remove();
+    this.banner.remove();
   }
 }

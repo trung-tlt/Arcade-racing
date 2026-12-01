@@ -1,3 +1,4 @@
+import online from '../../data/online_ui.json';
 import { AI, CARS, TRACKS } from '../core/Data';
 import {
   PROTOCOL_VERSION,
@@ -59,11 +60,17 @@ export interface RoomOptions {
   needAllReady?: boolean;
   /** Seconds the rematch vote runs on the results screen (default 30). */
   rematchSec?: number;
+  /** A dropped player's seat is held this long during a race (default: `online_ui.json` reconnect.graceSec). */
+  reconnectSec?: number;
 }
 
 export interface Player {
   readonly id: string;
-  readonly conn: Conn;
+  conn: Conn;
+  /** Secret that lets a new connection take this seat back. */
+  readonly token: string;
+  /** Dropped mid-race: the seat is held until this time (`now()` ms); null = not waiting. */
+  awayUntil: number | null;
   name: string;
   car: string;
   ready: boolean;
@@ -191,6 +198,7 @@ export class Room {
   /** Events since the last snapshot, sent with the next one. */
   private pending: NetEvent[] = [];
   private readonly combatOff: boolean;
+  private readonly reconnectSec: number;
 
   constructor(o: RoomOptions) {
     this.code = o.code;
@@ -209,6 +217,13 @@ export class Room {
     this.needAllReady = o.needAllReady ?? true;
     this.rematchSec = o.rematchSec ?? REMATCH_SECONDS;
     this.combatOff = o.combat === false;
+    this.reconnectSec = o.reconnectSec ?? online.reconnect.graceSec;
+  }
+
+  /** Someone dropped and may still come back: the room must stay open and the race must not end for want of them. */
+  get hasAway(): boolean {
+    for (const p of this.players.values()) if (p.awayUntil !== null) return true;
+    return false;
   }
 
   /** Quick match can send a newcomer here: waiting in the lobby with a free seat. */
@@ -239,6 +254,8 @@ export class Room {
     const player: Player = {
       id: `p${this.nextId++}`,
       conn,
+      token: globalThis.crypto.randomUUID(),
+      awayUntil: null,
       name: msg.name,
       car: msg.car,
       ready: false,
@@ -273,6 +290,12 @@ export class Room {
       host: player.host,
       players: this.players.size,
     });
+    this.welcome(player);
+    this.broadcastState();
+    return player;
+  }
+
+  private welcome(player: Player): void {
     this.send(player, {
       t: 'welcome',
       id: player.id,
@@ -282,14 +305,72 @@ export class Room {
       track: this.trackId,
       laps: this.laps,
       hz: SIM_HZ,
+      token: player.token,
+    });
+  }
+
+  /**
+   * The connection dropped without a `leave`. During a race the seat is held for a while (the AI drives the car) so the
+   * player can `resume` it; anywhere else this is the same as leaving.
+   */
+  disconnect(player: Player): void {
+    if (!this.players.has(player.id) || !player.connected) return;
+    const inRace = this.phase === 'loading' || this.phase === 'countdown' || this.phase === 'racing';
+    if (!inRace || this.reconnectSec <= 0) return this.leave(player);
+    player.connected = false;
+    player.awayUntil = this.now() + this.reconnectSec * 1000;
+    const i = this.sim?.entries.findIndex((e) => e.id === player.id) ?? -1;
+    player.leftLap = i >= 0 && this.sim ? this.sim.views[i].lap : null;
+    this.sim?.handToAI(player.id);
+    this.note('player_away', {
+      player: player.id,
+      name: player.name,
+      phase: this.phase,
+      raceSec: this.sim ? +this.sim.time.toFixed(1) : null,
     });
     this.broadcastState();
-    return player;
+  }
+
+  /** The seat a token belongs to, if it can still be taken back (dropped, or its old socket not yet seen to die). */
+  seatOf(token: string): Player | null {
+    for (const p of this.players.values()) if (p.token === token && (p.connected || p.awayUntil !== null)) return p;
+    return null;
+  }
+
+  /** A new connection takes a held seat back. */
+  resume(player: Player, conn: Conn): void {
+    player.conn = conn;
+    player.connected = true;
+    player.awayUntil = null;
+    player.leftLap = null;
+    player.frames.clear();
+    player.ackTick = -1;
+    player.repeats = 0;
+    player.tokens = BURST_TOKENS;
+    player.tokenStamp = this.now();
+    player.dropped = 0;
+    this.sim?.handToHuman(player.id);
+    this.note('player_resume', { player: player.id, name: player.name, phase: this.phase });
+    this.welcome(player);
+    this.broadcastState();
+  }
+
+  /** Seats nobody came back for. */
+  private expireAway(): void {
+    const t = this.now();
+    for (const p of this.players.values()) {
+      if (p.awayUntil === null || t < p.awayUntil) continue;
+      p.awayUntil = null;
+      this.note('player_gone', { player: p.id, name: p.name, phase: this.phase });
+      if (p.host) this.migrateHost();
+      this.broadcastState();
+    }
   }
 
   leave(player: Player): void {
     if (!this.players.has(player.id)) return;
     player.connected = false;
+    player.awayUntil = null;
     this.note('player_leave', {
       player: player.id,
       name: player.name,
@@ -397,6 +478,7 @@ export class Room {
         this.leave(player);
         return null;
       case 'join':
+      case 'resume':
         return 'bad_message'; // already seated
     }
   }
@@ -487,6 +569,7 @@ export class Room {
 
   /** One fixed 60 Hz step. */
   tick(): void {
+    this.expireAway();
     const sim = this.sim;
     if (this.phase === 'results') {
       if (this.now() - this.resultsAt > this.rematchSec * 1000) this.resetToLobby(false);
@@ -544,6 +627,7 @@ export class Room {
   private consumeInputs(sim: RaceSim): void {
     const tick = sim.tick;
     for (const p of this.players.values()) {
+      if (!p.connected) continue;
       const frame = p.frames.get(tick);
       if (p.ackTick >= 0) p.stepped++;
       if (frame) {
@@ -570,9 +654,13 @@ export class Room {
     const humans = sim.entries.filter((e) => e.kind === 'human');
     const done = humans.filter((e) => e.race.phase === 'finished').length;
     if (done > 0 && this.firstFinishAt === null) this.firstFinishAt = sim.time;
-    const allDone = done === humans.length;
+    // A dropped player whose seat is still held is not done, unless the AI already took the car over the line.
+    const waiting = [...this.players.values()].some(
+      (p) => p.awayUntil !== null && sim.entry(p.id)?.race.phase !== 'finished',
+    );
+    const allDone = done === humans.length && !waiting;
     const timedOut = this.firstFinishAt !== null && sim.time - this.firstFinishAt > this.finishGraceSec;
-    const nobodyLeft = this.humanCount === 0;
+    const nobodyLeft = this.humanCount === 0 && !this.hasAway;
     if (allDone || timedOut || nobodyLeft) this.finish(sim);
   }
 

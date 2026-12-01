@@ -68,6 +68,12 @@
     "timeoutSec": 30,
     "rule": "all connected players vote yes → countdown; timer 0 → everyone back to lobby"
   },
+  "reconnect": {
+    "graceSec": 20,
+    "retryEverySec": 1,
+    "attemptTimeoutSec": 4,
+    "rule": "a dropped connection during loading / countdown / racing keeps the seat for graceSec while the AI drives; leaving on purpose frees it at once"
+  },
   "lobby": {
     "startRule": "host only; ≥ 2 players; all present players ready",
     "hostMigration": "host leaves → lowest slot number becomes host",
@@ -169,7 +175,8 @@
     "err.started.title": "That race has already started",
     "err.started.msg": "Room {code} is mid-race. Try the code again when they’re back in the lobby, or jump into quick match.",
     "err.lost.title": "Connection lost",
-    "err.lost.msg": "You were in room {code} {where}. The room carries on without you — rejoining a race in progress isn’t possible yet.",
+    "err.lost.msg": "You were in room {code} {where}. We couldn’t get you back in; the room carries on without you.",
+    "reconnect.banner": "Connection lost · reconnecting…",
     "err.lost.where.lobby": "in the lobby",
     "err.lost.where.race": "during the race",
     "err.lost.where.results": "on the results screen",
