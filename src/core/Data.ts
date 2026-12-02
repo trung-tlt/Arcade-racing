@@ -15,6 +15,7 @@ import xaLoJson from '../../data/tracks/xa_lo_ha_noi.json';
 import monteCarloJson from '../../data/tracks/monte_carlo.json';
 import ardennesJson from '../../data/tracks/ardennes.json';
 import suzukaJson from '../../data/tracks/suzuka_hills.json';
+import marinaJson from '../../data/tracks/marina_bay.json';
 import { rotateToStartLine } from './startLine';
 
 export type VehicleType = 'car' | 'apc8x8' | 'bike';
@@ -613,8 +614,18 @@ export const PHAM_VAN_DONG = loadTrack(phamVanDongJson);
 export const MONTE_CARLO = loadTrack(monteCarloJson);
 export const ARDENNES = loadTrack(ardennesJson);
 export const SUZUKA = loadTrack(suzukaJson);
+export const MARINA = loadTrack(marinaJson);
 /** Every map that exists, hidden ones included (data, colliders, tests and `?track=` links still reach them). */
-export const ALL_TRACKS: readonly TrackDef[] = [CAT_LAI, CONG_HOA, XA_LO, PHAM_VAN_DONG, MONTE_CARLO, ARDENNES, SUZUKA];
+export const ALL_TRACKS: readonly TrackDef[] = [
+  CAT_LAI,
+  CONG_HOA,
+  XA_LO,
+  PHAM_VAN_DONG,
+  MONTE_CARLO,
+  ARDENNES,
+  SUZUKA,
+  MARINA,
+];
 /** Maps taken off the menus and the online lobby for now: their code and data stay in place. */
 export const HIDDEN_TRACK_IDS: readonly string[] = [CONG_HOA.id, XA_LO.id, PHAM_VAN_DONG.id];
 /** The maps a player can pick (menus, online lobby): every map except the hidden ones. */
@@ -634,4 +645,31 @@ export function getCarDef(id: string): CarDef {
   const def = CARS.find((c) => c.id === id);
   if (!def) throw new Error(`Unknown car "${id}"`);
   return def;
+}
+
+/** Night maps that bring their own lighting (Map 8's floodlit city): ambient light, fog and the bloom / exposure grade. */
+export interface NightLighting {
+  hemi: { sky: string; ground: string; intensity: number };
+  moon: { color: string; intensity: number };
+  fog: { color: string; density: number };
+  bloom: { strength: number; radius: number; threshold: number };
+  exposure: number;
+}
+
+export function nightLighting(track: TrackDef): NightLighting | null {
+  if (track.timeOfDay !== 'night') return null;
+  const l = track.raw.lighting as
+    | (Partial<NightLighting> & {
+        ambient?: { hemi: NightLighting['hemi']; moon: NightLighting['moon'] };
+        toneMappingExposure?: number;
+      })
+    | undefined;
+  if (!l?.ambient || !l.fog || !l.bloom) return null;
+  return {
+    hemi: l.ambient.hemi,
+    moon: l.ambient.moon,
+    fog: l.fog,
+    bloom: l.bloom,
+    exposure: l.toneMappingExposure ?? 0.9,
+  };
 }

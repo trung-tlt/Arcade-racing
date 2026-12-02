@@ -4,7 +4,16 @@
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const ALL = ['cat_lai', 'cong_hoa', 'xa_lo_ha_noi', 'pham_van_dong', 'monte_carlo', 'ardennes', 'suzuka_hills'];
+const ALL = [
+  'cat_lai',
+  'cong_hoa',
+  'xa_lo_ha_noi',
+  'pham_van_dong',
+  'monte_carlo',
+  'ardennes',
+  'suzuka_hills',
+  'marina_bay',
+];
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 const base = process.env.BASE_URL ?? 'http://localhost:5173';
 

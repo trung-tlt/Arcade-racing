@@ -129,6 +129,7 @@ describe('Ardennes Forest Circuit track data', () => {
       'monte_carlo',
       'ardennes',
       'suzuka_hills',
+      'marina_bay',
     ]);
     expect(getTrack('ardennes')).toBe(ARDENNES);
     expect(ARDENNES.timeOfDay).toBe('day');

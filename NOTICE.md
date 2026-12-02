@@ -22,7 +22,8 @@ terms before using them outside this project; see `public/assets/sfx/elevenlabs/
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
 [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Map 1 (Cat Lai Port) uses road,
-quay, building and landuse geometry extracted from OpenStreetMap in `data/tracks/cat_lai_osm.json`. That file, and
+quay, building and landuse geometry extracted from OpenStreetMap in `data/tracks/cat_lai_osm.json`, and Map 8 (Marina Bay Night Circuit) uses roads, water, parks and building footprints
+with heights in `public/assets/tracks/marina_bay_osm.json` (the Map 7 extract is `suzuka_hills_osm.json`). Those files, and
 anything derived from it, remains under the ODbL (attribution and share-alike) and is not relicensed under the MIT
 License. Satellite and photo imagery were used only as tracing guides while building the map; no imagery or photo content
 is included in this repository.

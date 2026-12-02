@@ -1,6 +1,6 @@
 import { Assets } from './core/Assets';
 import { applyTrackRoster, rollRoster, type Rival } from './ai/Roster';
-import { AI, ALL_TRACKS, ARDENNES, CARS, CAT_LAI, MONTE_CARLO, SUZUKA, TRACKS, getTrack } from './core/Data';
+import { AI, ALL_TRACKS, ARDENNES, CARS, CAT_LAI, MARINA, MONTE_CARLO, SUZUKA, TRACKS, getTrack } from './core/Data';
 import { Game, type GameConfig } from './core/Game';
 import { NetClient } from './net/NetClient';
 import { OnlineFlow } from './ui/onlineFlow';
@@ -27,6 +27,7 @@ import { uiAudio } from './ui/uiAudio';
 import type { RaceSetup, Screen } from './ui/types';
 import { ARDENNES_MODELS, ARDENNES_TEXTURES } from './world/Ardennes';
 import { SUZUKA_TEXTURES, loadSuzukaData, suzukaModels } from './world/Suzuka';
+import { MARINA_TEXTURES, loadMarinaData, marinaModels } from './world/MarinaBay';
 import { MONTE_CARLO_MODELS, MONTE_CARLO_TEXTURES } from './world/MonteCarlo';
 import { TRACK_MODELS, TRACK_TEXTURES } from './world/Track';
 import { CONG_HOA_MODELS, CONG_HOA_TEXTURES } from './world/trackAssets';
@@ -399,6 +400,11 @@ async function boot(): Promise<void> {
     if (s.trackId === SUZUKA.id) {
       const data = await loadSuzukaData();
       await assets.extend({ models: suzukaModels(data), textures: SUZUKA_TEXTURES });
+    }
+    // Map 8's props, textures and OpenStreetMap data are fetched the first time that map is raced.
+    if (s.trackId === MARINA.id) {
+      const data = await loadMarinaData();
+      await assets.extend({ models: marinaModels(data), textures: MARINA_TEXTURES });
     }
     // A fresh canvas per race: a disposed WebGL context can't be reused.
     const canvas = document.createElement('canvas');

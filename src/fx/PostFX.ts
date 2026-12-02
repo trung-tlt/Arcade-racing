@@ -1,6 +1,6 @@
 import { lightingScale } from '../world/Lighting';
 import * as THREE from 'three';
-import { LIGHTING, type TrackDef } from '../core/Data';
+import { LIGHTING, nightLighting, type TrackDef } from '../core/Data';
 import { settings } from '../core/Settings';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -23,8 +23,10 @@ export class PostFX {
     track: TrackDef,
   ) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const night = nightLighting(track);
     this.baseExposure =
-      (track.daylight?.toneMappingExposure ?? LIGHTING.exposure) * lightingScale(track.timeOfDay).exposureMul;
+      (track.daylight?.toneMappingExposure ?? night?.exposure ?? LIGHTING.exposure) *
+      lightingScale(track.timeOfDay).exposureMul;
     renderer.toneMappingExposure = this.baseExposure;
     // The composer's own buffers are what the player sees, so the canvas's `antialias` flag does nothing: MSAA lives here.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: settings.msaa });
@@ -40,9 +42,9 @@ export class PostFX {
     const size = renderer.getSize(new THREE.Vector2());
     this.bloom = new UnrealBloomPass(
       size,
-      track.daylight?.bloom.strength ?? 0.8,
-      0.4,
-      track.daylight?.bloom.threshold ?? 0.6,
+      track.daylight?.bloom.strength ?? night?.bloom.strength ?? 0.8,
+      night?.bloom.radius ?? 0.4,
+      track.daylight?.bloom.threshold ?? night?.bloom.threshold ?? 0.6,
     );
     this.baseBloom = this.bloom.strength;
     this.composer.addPass(this.bloom);

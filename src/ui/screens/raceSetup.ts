@@ -37,6 +37,7 @@ const MOBILE_NAMES: Record<string, string> = {
   monte_carlo: 'Monaco',
   ardennes: 'Ardennes',
   suzuka_hills: 'Suzuka',
+  marina_bay: 'Marina Bay',
 };
 
 /** In-game renders of each map (from the design canvas), shown on the track card. */
@@ -83,6 +84,11 @@ const NOTES: Record<string, { sub: string; note: string; feature: { v: string; l
     sub: 'Golden hour · Suzuka Hills',
     note: 'Day · 5.8 km figure-eight · crossover bridge, 17 to 60 m of hills, autumn golden hour, no-fire zones',
     feature: { v: '8.5 m', l: 'crossover bridge' },
+  },
+  marina_bay: {
+    sub: 'Night · Marina Bay',
+    note: 'Night · 4.9 km floodlit street circuit · two bridges over the bay, a 300 m skyline, 359 floodlights, no-fire zones',
+    feature: { v: '359', l: 'floodlights' },
   },
 };
 

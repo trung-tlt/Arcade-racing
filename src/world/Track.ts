@@ -46,7 +46,7 @@ export class Track {
     this.group.name = 'track';
     this.shape = computeTrackShape(def, path);
     this.group.add(this.buildRoad(assets));
-    if (def.timeOfDay === 'night') this.buildBarriers(assets);
+    if (def.timeOfDay === 'night' && !this.shape.circuit) this.buildBarriers(assets);
     else if (!this.shape.circuit) this.group.add(this.buildKerbs());
     const colliders = buildTrackColliders(R, world, def, path, this.shape);
     this.body = colliders.body;

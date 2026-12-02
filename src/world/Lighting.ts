@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Assets } from '../core/Assets';
-import { LIGHTING, type TrackDef } from '../core/Data';
+import { LIGHTING, nightLighting, type TrackDef } from '../core/Data';
 
 /** Pack lighting numbers read dark in this renderer; data/lighting.json scales them per time of day. */
 export function lightingScale(tod: TrackDef['timeOfDay']): {
@@ -33,6 +33,7 @@ export class Lighting {
     assets: Assets,
   ) {
     const day = track.daylight;
+    const night = nightLighting(track);
     const k = lightingScale(track.timeOfDay);
     if (day) {
       const sky = assets.texture(day.sky);
@@ -42,19 +43,23 @@ export class Lighting {
       this.offset.set(-day.sun.dir[0], -day.sun.dir[1], -day.sun.dir[2]).normalize().multiplyScalar(110);
       this.shadowHalf = 70;
     } else {
-      scene.background = new THREE.Color('#0E1116');
-      scene.fog = new THREE.FogExp2('#0E1116', 0.006);
+      scene.background = new THREE.Color(night ? night.fog.color : '#0E1116');
+      scene.fog = night ? new THREE.FogExp2(night.fog.color, night.fog.density) : new THREE.FogExp2('#0E1116', 0.006);
       this.shadowHalf = 60;
     }
 
     // The pack's dusk numbers read dark in this renderer; data/lighting.json scales them to the design render.
     this.hemi = day
       ? new THREE.HemisphereLight(day.hemi.sky, day.hemi.ground, day.hemi.intensity * k.hemiMul)
-      : new THREE.HemisphereLight(LIGHTING.hemi.sky, LIGHTING.hemi.ground, LIGHTING.hemi.intensity);
+      : night
+        ? new THREE.HemisphereLight(night.hemi.sky, night.hemi.ground, night.hemi.intensity)
+        : new THREE.HemisphereLight(LIGHTING.hemi.sky, LIGHTING.hemi.ground, LIGHTING.hemi.intensity);
     this.baseHemi = this.hemi.intensity;
     this.moon = day
       ? new THREE.DirectionalLight(day.sun.color, day.sun.intensity * k.sunMul)
-      : new THREE.DirectionalLight(LIGHTING.moon.color, LIGHTING.moon.intensity);
+      : night
+        ? new THREE.DirectionalLight(night.moon.color, night.moon.intensity)
+        : new THREE.DirectionalLight(LIGHTING.moon.color, LIGHTING.moon.intensity);
     this.moon.castShadow = true;
     this.moon.shadow.mapSize.set(2048, 2048);
     const cam = this.moon.shadow.camera;

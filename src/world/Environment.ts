@@ -59,7 +59,7 @@ export class Environment {
     const day = !!track?.daylight; // day and dusk maps
     // Map 5 builds its own hills and harbour (MonteCarlo.ts), Map 6 its heightmap terrain (Ardennes.ts); only the
     // physics ground below stays generic. Map 1 builds its own slab and river (CatLai.ts).
-    const ownTerrain = !!track?.raw.harbour || !!track?.raw.terrain || !!track?.raw.river;
+    const ownTerrain = !!track?.raw.harbour || !!track?.raw.terrain || !!track?.raw.river || !!track?.raw.ownScenery;
     const groundY = track?.groundY ?? 0;
     // Day maps have no harbour: the land plane covers everything and the water mesh is left empty.
     // The boulevard runs 1.4 km north of the origin; the port fits in 2 km. Size the world to the map.
@@ -119,7 +119,7 @@ export class Environment {
       uniforms.uTime.value = performance.now() / 1000;
     };
     if (!ownTerrain) this.scene.add(this.land);
-    if (!day) this.scene.add(this.water);
+    if (!day && !ownTerrain) this.scene.add(this.water);
 
     // Maps with an underpass or a river have roads below y = 0, so the physics ground sits under all of them and the
     // road ribbon itself is the drivable surface.

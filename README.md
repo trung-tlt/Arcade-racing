@@ -75,6 +75,7 @@ network diagnostics panel (ping, snapshot gaps, frame hitches, prediction correc
 | Monte-Carlo Harbour          | Day               | 3.3 km, 3 laps: climb to the casino square, a tunnel with a no-fire zone, the harbour chicane, a five-light start                                                                                                        |
 | Ardennes Forest Circuit      | Day               | 6.9 km, 2 laps: heightmap terrain and spruce forest, 102 m of elevation, the Eau Rouge and Raidillon climb (no-fire zone), pits and grandstands, a five-light start                                                      |
 | Suzuka Hills Circuit         | Day (golden hour) | 5.8 km figure-eight, 2 laps: real layout and elevation (17 to 60 m), a crossover bridge you drive under and over, autumn trees, an amusement-park wheel, S-Curves, Degner, Spoon and 130R, a five-light start            |
+| Marina Bay Night Circuit     | Night (floodlit)  | 4.9 km street circuit, 2 laps, traced from the real 19-turn layout: two bridges over the bay, ~4,700 lit skyscrapers up to 305 m, an observation wheel, light-up garden trees, 359 floodlight masts, fireworks, no-fire zones |
 
 ## Run it locally
 
@@ -199,7 +200,7 @@ CraftMann, CaptureMann and Emesoft brand marks, and the race-car sound effects b
 (free-plan attribution: _Sound effects by elevenlabs.io_). Details in [NOTICE.md](NOTICE.md).
 
 Map 1 (Cat Lai Port) is built from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
-[Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/) (`data/tracks/cat_lai_osm.json`).
+[Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/) (`data/tracks/cat_lai_osm.json`); Maps 7 and 8 use extracts in `public/assets/tracks/`.
 
 Built with [three.js](https://threejs.org), [Rapier](https://rapier.rs), [Vite](https://vite.dev), TypeScript and the Web
 Audio API.
