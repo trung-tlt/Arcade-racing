@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { HANDLING, RACE, roadWidthAt, type TrackDef } from '../core/Data';
+import { HANDLING, RACE, interpolateByT, roadWidthAt, type TrackDef } from '../core/Data';
 import type { TrackPath } from '../world/TrackPath';
 
 type Rapier = typeof RAPIER;
@@ -22,10 +22,21 @@ export interface TrackShape {
    * would otherwise fold its inner wall and kerb across the carriageway (Cong Hoa's U-turn has a 4 m radius). */
   readonly limitL: Float32Array;
   readonly limitR: Float32Array;
+  /** Per sample, the distance (m) from the centre line to the left / right wall collider's face. */
+  readonly wallL: Float32Array;
+  readonly wallR: Float32Array;
+}
+
+/** `barriers.armco.wallByT` (Map 9): per side, `[t, m]` points of the barrier face's distance from the centre line. */
+interface WallTable {
+  left: [number, number][];
+  right: [number, number][];
 }
 
 export function computeTrackShape(def: TrackDef, path: TrackPath): TrackShape {
-  const armco = (def.raw.barriers as { armco?: { lateralM: number; driveToWall?: boolean } } | undefined)?.armco;
+  const armco = (
+    def.raw.barriers as { armco?: { lateralM: number; driveToWall?: boolean; wallByT?: WallTable } } | undefined
+  )?.armco;
   const n = path.count;
   const half = new Float32Array(n);
   for (let i = 0; i < n; i++) half[i] = roadWidthAt(def, i / n) / 2;
@@ -41,13 +52,26 @@ export function computeTrackShape(def: TrackDef, path: TrackPath): TrackShape {
     // dh > 0: the heading turns towards the left, so the turn centre is on the left edge.
     if (radius < half[i] + 1) (dh > 0 ? limitL : limitR)[i] = Math.max(0.5, radius - 1);
   }
+  const wallInsetM = armco ? armco.lateralM - 0.2 - roadWidthAt(def, 0) / 2 : 0;
+  // One inset beyond the carriageway edge everywhere, or (Map 9) the drawn barriers' own line, 0.1 m inside their face.
+  const table = armco?.wallByT;
+  const wallL = new Float32Array(n);
+  const wallR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const edgeL = Math.min(half[i], limitL[i]);
+    const edgeR = Math.min(half[i], limitR[i]);
+    wallL[i] = table ? Math.max(edgeL, interpolateByT(table.left, i / n) - 0.1) : edgeL + wallInsetM;
+    wallR[i] = table ? Math.max(edgeR, interpolateByT(table.right, i / n) - 0.1) : edgeR + wallInsetM;
+  }
   return {
     circuit: !!armco,
-    wallInsetM: armco ? armco.lateralM - 0.2 - roadWidthAt(def, 0) / 2 : 0,
+    wallInsetM,
     driveToWall: armco?.driveToWall === true,
     half,
     limitL,
     limitR,
+    wallL,
+    wallR,
   };
 }
 
@@ -84,7 +108,7 @@ export function buildTrackColliders(
     const s = side === 0 ? 1 : -1;
     const verts = new Float32Array(n * 4 * 3);
     for (let i = 0; i < n; i++) {
-      const inner0 = trackEdge(shape, i, s) + shape.wallInsetM;
+      const inner0 = s > 0 ? shape.wallL[i] : shape.wallR[i];
       const outer0 = inner0 + RACE.track.wallColliderThicknessM;
       const y0 = path.py[i];
       const ring: [number, number][] = [
@@ -142,8 +166,10 @@ function buildRoadCollider(
     // A wall standing just outside the carriageway edge (Monte-Carlo: 0.4 m) leaves a floorless gap: a wheel that drops
     // in lets the car slide between the road and the sheet under it. The road runs out to such a wall. A wall far out
     // (Ardennes) stands over the terrain collider and is left alone.
-    const out = shape.driveToWall || shape.wallInsetM <= MAX_GAP_FILL_M ? Math.max(0, shape.wallInsetM) : 0;
-    const edges = [trackEdge(shape, i, 1) + out, -(trackEdge(shape, i, -1) + out)];
+    const out = shape.wallInsetM <= MAX_GAP_FILL_M ? Math.max(0, shape.wallInsetM) : 0;
+    const edges = shape.driveToWall
+      ? [Math.max(trackEdge(shape, i, 1), shape.wallL[i]), -Math.max(trackEdge(shape, i, -1), shape.wallR[i])]
+      : [trackEdge(shape, i, 1) + out, -(trackEdge(shape, i, -1) + out)];
     layers.forEach((dy, k) => {
       edges.forEach((d, r) => {
         const o = ((k * n + i) * 2 + r) * 3;

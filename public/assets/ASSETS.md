@@ -192,6 +192,18 @@ Map 5: mc_road (12 m, white edge lines) · mc_kerb · mc_facade_{cream,ochre,pin
 Map 4: pvd_road_car_3lane (11 m, wet asphalt, "Ô TÔ") · pvd_road_moto_2lane (7 m, "XE MÁY" + scooter glyph) · pvd_puddle (alpha decal) · rain_sky_gradient · pvd_direction_signs (4 rows) · pvd_flood_sign · fx_rain_streaks · fx_splash · fx_lightning.
 Map 3: xalo_road_4lane (main carriageway, 15 m) · dusk_sky_gradient · xalo_direction_signs (4 rows) · xalo_billboards (6 rows: Emesoft, VOLTLINE, apartments, EV, CaptureMann, CraftMann) · sponsor_banners (4 rows: Emesoft, CaptureMann, CraftMann, VOLTLINE).
 
+## Map 9 props — `models/props_albert/*.glb` (Albert Park Lake Circuit, bright midday, full venue)
+| file | notes |
+|---|---|
+| stand_*.glb (12) | 40 m temporary grandstand modules (scaffold, seats in the stand colour, crowd card, roof on the main stands, sponsor fascia, name board on top: main_straight, pit_straight, turn_1, turn_1_infield, turn_3, turn_3_infield, turn_6, lakeside, turn_9, turn_11, turn_12, turn_13) |
+| pit_building_64m / hospitality_suite_40m(_b).glb | pit building with open coloured garages, glass team floor, roof terrace; two-storey white suites with balconies + roof umbrellas |
+| main_stage / marquee_20x30 / marquee_15x20 / food_truck_a…f.glb | festival stage with LED screen + PA; peaked marquees with coloured valances; food trucks with awnings |
+| entry_gate_1…10 / overpass_0…3 / toilets / first_aid / info_booth / paddock_tent_a…c.glb | numbered gate arches; pedestrian overpasses across the track (span along local X); amenity blocks; support-paddock pop-up tents |
+| river_red_gum(_b) / elm(_b) / canary_palm.glb | park trees: pale-barked gums, rounded elms, Lakeside Drive palm avenue |
+| boatshed / dinghy(_b) / black_swan / display_plane / tram.glb | lake boatshed + jetty, sailing dinghies, swans, air-show plane (smoke_emitter empty), park-edge tram |
+| corner_sign_*.glb (8) | Turn 1, Turn 3, Turn 6, Lakeside, Turn 9, Turn 11, Turn 13, Pit Lane |
+Textures: `ap_*` (stand boards, corner signs, gate numbers, glass + suburb facades, gum / elm leaves, gum bark, palm trunk, grass, bluestone). Sounds: `sfx/albert/*.wav` (6).
+
 ## Sound — `sfx/*.wav` (44.1 kHz mono, normalized)
 engine_loop and skid_loop are seamless loops (engine playbackRate ≈ 0.6 + rpm × 1.4; use 1.4× pitch for
 the bike, 0.7× for the APC). One-shots: mg_shot, overheat, hit_metal, rocket_launch, explosion, nitro,

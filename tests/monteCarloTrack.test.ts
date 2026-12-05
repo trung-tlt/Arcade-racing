@@ -47,6 +47,7 @@ describe('Monte-Carlo Harbour track data', () => {
       'ardennes',
       'suzuka_hills',
       'marina_bay',
+      'albert_park',
     ]);
     expect(getTrack('monte_carlo')).toBe(MONTE_CARLO);
     expect(MONTE_CARLO.timeOfDay).toBe('day');

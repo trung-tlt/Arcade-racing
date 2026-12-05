@@ -11,7 +11,7 @@ beforeAll(async () => {
 // Rapier's hard CCD cut steps short against the road (the car kept its velocity but barely moved), which stuttered
 // every car and made online prediction snap about once a second.
 describe('road contact at speed', () => {
-  it.each(['ardennes', 'cat_lai', 'monte_carlo', 'suzuka_hills', 'marina_bay'])(
+  it.each(['ardennes', 'cat_lai', 'monte_carlo', 'suzuka_hills', 'marina_bay', 'albert_park'])(
     'every car travels as far as its velocity says on %s',
     (trackId) => {
       for (const car of CARS) {

@@ -1,6 +1,18 @@
 import { Assets } from './core/Assets';
 import { applyTrackRoster, rollRoster, type Rival } from './ai/Roster';
-import { AI, ALL_TRACKS, ARDENNES, CARS, CAT_LAI, MARINA, MONTE_CARLO, SUZUKA, TRACKS, getTrack } from './core/Data';
+import {
+  AI,
+  ALBERT,
+  ALL_TRACKS,
+  ARDENNES,
+  CARS,
+  CAT_LAI,
+  MARINA,
+  MONTE_CARLO,
+  SUZUKA,
+  TRACKS,
+  getTrack,
+} from './core/Data';
 import { Game, type GameConfig } from './core/Game';
 import { NetClient } from './net/NetClient';
 import { OnlineFlow } from './ui/onlineFlow';
@@ -28,6 +40,7 @@ import type { RaceSetup, Screen } from './ui/types';
 import { ARDENNES_MODELS, ARDENNES_TEXTURES } from './world/Ardennes';
 import { SUZUKA_TEXTURES, loadSuzukaData, suzukaModels } from './world/Suzuka';
 import { MARINA_TEXTURES, loadMarinaData, marinaModels } from './world/MarinaBay';
+import { ALBERT_TEXTURES, albertModels, loadAlbertData } from './world/AlbertPark';
 import { MONTE_CARLO_MODELS, MONTE_CARLO_TEXTURES } from './world/MonteCarlo';
 import { TRACK_MODELS, TRACK_TEXTURES } from './world/Track';
 import { CONG_HOA_MODELS, CONG_HOA_TEXTURES } from './world/trackAssets';
@@ -380,6 +393,7 @@ async function boot(): Promise<void> {
     if (trackId === ARDENNES.id) return { models: ARDENNES_MODELS, textures: ARDENNES_TEXTURES };
     if (trackId === SUZUKA.id) return { models: suzukaModels(await loadSuzukaData()), textures: SUZUKA_TEXTURES };
     if (trackId === MARINA.id) return { models: marinaModels(await loadMarinaData()), textures: MARINA_TEXTURES };
+    if (trackId === ALBERT.id) return { models: albertModels(await loadAlbertData()), textures: ALBERT_TEXTURES };
     return { models: [], textures: [] };
   }
 

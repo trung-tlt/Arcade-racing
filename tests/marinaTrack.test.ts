@@ -14,7 +14,7 @@ import placements from '../public/assets/tracks/marina_bay_placements.json';
 
 describe('Marina Bay Night Circuit track data (Map 8)', () => {
   it('is the 8th map: a floodlit night street circuit, 2 laps, 4.9 km, with bridges', () => {
-    expect(ALL_TRACKS[ALL_TRACKS.length - 1]).toBe(MARINA);
+    expect(ALL_TRACKS.indexOf(MARINA)).toBe(7);
     expect(getTrack('marina_bay')).toBe(MARINA);
     expect(MARINA.timeOfDay).toBe('night');
     expect(MARINA.laps).toBe(2);

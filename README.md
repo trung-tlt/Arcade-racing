@@ -76,6 +76,7 @@ network diagnostics panel (ping, snapshot gaps, frame hitches, prediction correc
 | Ardennes Forest Circuit      | Day               | 6.9 km, 2 laps: heightmap terrain and spruce forest, 102 m of elevation, the Eau Rouge and Raidillon climb (no-fire zone), pits and grandstands, a five-light start                                                      |
 | Suzuka Hills Circuit         | Day (golden hour) | 5.8 km figure-eight, 2 laps: real layout and elevation (17 to 60 m), a crossover bridge you drive under and over, autumn trees, an amusement-park wheel, S-Curves, Degner, Spoon and 130R, a five-light start            |
 | Marina Bay Night Circuit     | Night (floodlit)  | 4.9 km street circuit, 2 laps, traced from the real 19-turn layout: two bridges over the bay, ~4,700 lit skyscrapers up to 305 m, an observation wheel, light-up garden trees, 359 floodlight masts, fireworks, no-fire zones |
+| Albert Park Lake Circuit     | Day (midday)      | 5.3 km parkland circuit, 2 laps, traced from the real 14-turn layout round the lake: 12 grandstands, pit building and paddock, a lakeside festival and fan zone, eight overpasses, gravel traps, ~4,900 park trees, the city skyline across the lake, an air show |
 
 ## Run it locally
 

@@ -13,6 +13,7 @@ const ALL = [
   'ardennes',
   'suzuka_hills',
   'marina_bay',
+  'albert_park',
 ];
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 const base = process.env.BASE_URL ?? 'http://localhost:5173';

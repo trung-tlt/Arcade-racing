@@ -38,6 +38,7 @@ const MOBILE_NAMES: Record<string, string> = {
   ardennes: 'Ardennes',
   suzuka_hills: 'Suzuka',
   marina_bay: 'Marina Bay',
+  albert_park: 'Albert Park',
 };
 
 /** In-game renders of each map (from the design canvas), shown on the track card. */
@@ -89,6 +90,11 @@ const NOTES: Record<string, { sub: string; note: string; feature: { v: string; l
     sub: 'Night · Marina Bay',
     note: 'Night · 4.9 km floodlit street circuit · two bridges over the bay, a 300 m skyline, 359 floodlights, no-fire zones',
     feature: { v: '359', l: 'floodlights' },
+  },
+  albert_park: {
+    sub: 'Day · Albert Park, Melbourne',
+    note: 'Day · 5.3 km parkland circuit round a lake · 12 grandstands, festival, city skyline, air show',
+    feature: { v: '12', l: 'grandstands' },
   },
 };
 

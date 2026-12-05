@@ -60,6 +60,8 @@ import { Ardennes } from '../world/Ardennes';
 import { Suzuka, suzukaPlacements } from '../world/Suzuka';
 import { MarinaBay, marinaPlacements } from '../world/MarinaBay';
 import { MarinaAudio, trackAudioFiles as marinaAudioFiles } from '../audio/MarinaAudio';
+import { AlbertPark, albertPlacements } from '../world/AlbertPark';
+import { AlbertAudio, trackAudioFiles as albertAudioFiles } from '../audio/AlbertAudio';
 import { MonteCarlo } from '../world/MonteCarlo';
 import { Sponsors } from '../world/Sponsors';
 import { WeatherSystem } from '../weather/WeatherSystem';
@@ -104,6 +106,7 @@ import {
   ARDENNES,
   SUZUKA,
   MARINA,
+  ALBERT,
   MONTE_CARLO,
   PHAM_VAN_DONG,
   type TrackDef,
@@ -237,6 +240,9 @@ export class Game {
   /** Map 8 (Marina Bay Night Circuit): the floodlit city, bay and skyline. */
   private marina: MarinaBay | null = null;
   private marinaAudio: MarinaAudio | null = null;
+  /** Map 9 (Albert Park Lake Circuit): the park, lake, venue, skyline and air show. */
+  private albert: AlbertPark | null = null;
+  private albertAudio: AlbertAudio | null = null;
   private catLaiAudio: CatLaiAudio | null = null;
   private dressing: CongHoaDressing | null = null;
   private landmarks: CongHoaLandmarks | null = null;
@@ -384,9 +390,11 @@ export class Game {
               ? suzukaAudioFiles(mapDef)
               : mapDef.id === MARINA.id
                 ? marinaAudioFiles(mapDef)
-                : mapDef.id === CAT_LAI.id
-                  ? catLaiAudioFiles(mapDef)
-                  : [],
+                : mapDef.id === ALBERT.id
+                  ? albertAudioFiles(mapDef)
+                  : mapDef.id === CAT_LAI.id
+                    ? catLaiAudioFiles(mapDef)
+                    : [],
       ),
     );
     g.engineSound = new EngineSound(g.audio, g.carId);
@@ -517,6 +525,13 @@ export class Game {
         roadMaterials: this.track.roadMaterials,
       });
       this.marinaAudio = new MarinaAudio(this.audio, this.trackDef, this.events, marinaPlacements());
+    } else if (this.trackDef.id === ALBERT.id) {
+      this.albert = new AlbertPark(this.scene, RAPIER, this.world, this.assets, this.trackDef, this.path, {
+        camera: this.chase.camera,
+        quality: userSettings.preset,
+        renderer: this.renderer,
+      });
+      this.albertAudio = new AlbertAudio(this.audio, this.trackDef, this.events, albertPlacements());
     } else {
       this.dressing = new CongHoaDressing(this.scene, RAPIER, this.world, this.assets, this.trackDef, this.path);
       this.landmarks = new CongHoaLandmarks(this.scene, RAPIER, this.world, this.assets, this.trackDef, this.path);
@@ -2019,6 +2034,7 @@ export class Game {
     this.updateArdennes(dt);
     this.updateSuzuka(dt);
     this.updateMarina(dt);
+    this.updateAlbert(dt);
     this.startLights?.update(dt);
     this.updateWeaponLocks();
     if (this.online) {
@@ -2261,6 +2277,24 @@ export class Game {
     });
   }
 
+  /** Map 9: the props around the camera, the air show, and the gantry's lamp sequence. */
+  private updateAlbert(dt: number): void {
+    const a = this.albert;
+    if (!a) return;
+    a.update(dt);
+    const sl = this.startLights;
+    a.gantry.setLamps(sl && !sl.released ? sl.lit : 0);
+    const pp = this.car.physics;
+    this.albertAudio?.update(dt, {
+      lap: this.race.laps.lap,
+      x: pp.curr.p.x,
+      y: pp.curr.p.y,
+      z: pp.curr.p.z,
+      yaw: pp.yaw,
+      plane: { x: a.leader.x, y: a.leader.y, z: a.leader.z },
+    });
+  }
+
   /** Map 6: forest and scatter around the camera, and the gantry's lamp sequence. */
   private updateArdennes(dt: number): void {
     const a = this.ardennes;
@@ -2388,7 +2422,14 @@ export class Game {
       this.lastCountdown = cd;
     }
     // Underpass: the car's own height is below the trench threshold.
-    if (!this.monteAudio && !this.ardennesAudio && !this.suzukaAudio && !this.marinaAudio && !this.catLaiAudio)
+    if (
+      !this.monteAudio &&
+      !this.ardennesAudio &&
+      !this.suzukaAudio &&
+      !this.marinaAudio &&
+      !this.albertAudio &&
+      !this.catLaiAudio
+    )
       this.audio.setReverb(this.car.physics.curr.p.y < AUDIO.reverb.underRoadY ? 1 : 0);
     if (!this.paused)
       this.engineSound.update(dt, {
@@ -2572,6 +2613,10 @@ export class Game {
     this.marinaAudio = null;
     this.marina?.dispose();
     this.marina = null;
+    this.albertAudio?.dispose();
+    this.albertAudio = null;
+    this.albert?.dispose();
+    this.albert = null;
     this.suzukaAudio?.dispose();
     this.suzukaAudio = null;
     this.suzuka?.dispose();

@@ -61,6 +61,14 @@ export function rotateToStartLine<T extends Json>(raw: T): T {
     mv(co, 'upperT');
     mv(co, 'lowerT');
   }
+  // Map 9's wall table: `[t, m]` points per side.
+  const walls = ((out.barriers as Json | undefined)?.armco as Json | undefined)?.wallByT as
+    Record<string, [number, number][]> | undefined;
+  if (walls) {
+    for (const side of Object.keys(walls)) {
+      walls[side] = walls[side].map(([t, m]): [number, number] => [wrap(t - shift), m]).sort((a, b) => a[0] - b[0]);
+    }
+  }
   const sl = out.startLine as { t: number; pitLane?: Json };
   sl.t = 0;
   if (sl.pitLane) {

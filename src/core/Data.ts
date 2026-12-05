@@ -16,6 +16,7 @@ import monteCarloJson from '../../data/tracks/monte_carlo.json';
 import ardennesJson from '../../data/tracks/ardennes.json';
 import suzukaJson from '../../data/tracks/suzuka_hills.json';
 import marinaJson from '../../data/tracks/marina_bay.json';
+import albertJson from '../../data/tracks/albert_park.json';
 import { rotateToStartLine } from './startLine';
 
 export type VehicleType = 'car' | 'apc8x8' | 'bike';
@@ -316,7 +317,8 @@ interface RawTrack {
     sidewalk?: unknown;
   };
   /** Map 5: a single-carriageway street circuit. */
-  road?: { widthM: number; texture: string };
+  /** Map 5: a single-carriageway street circuit; Maps 8 and 9 give only the texture (their width is `width`). */
+  road?: { widthM?: number; texture: string };
   roadLayout?: {
     carriagewayWidthM?: number;
     lanesPerDirection?: number;
@@ -347,7 +349,8 @@ interface RawTrack {
 
 /** Map 1 v2 keeps its sun as an azimuth / elevation pair and its sky as three gradient colours. */
 interface CatLaiLighting {
-  sun: { azimuthDeg: number; elevationDeg: number; color: string; intensity: number };
+  /** `compassAzimuth`: the azimuth is a compass bearing (from north, clockwise; z = -north), as Map 7's physical sky. */
+  sun: { azimuthDeg: number; elevationDeg: number; color: string; intensity: number; compassAzimuth?: boolean };
   hemi: DayLighting['hemi'];
   /** Map 1: three gradient colours; Map 7: a physical sky (the map draws it itself). */
   sky: { zenith: string; mid: string; horizon: string } | { physicalSky: true };
@@ -382,7 +385,10 @@ function dayLighting(r: RawTrack): DayLighting | null {
     return {
       sun: {
         // Map 7 gives a compass bearing (from north, clockwise; z = -north); sunDirection measures from +Z towards +X.
-        dir: sunDirection('physicalSky' in l.sky ? 180 - l.sun.azimuthDeg : l.sun.azimuthDeg, l.sun.elevationDeg),
+        dir: sunDirection(
+          'physicalSky' in l.sky || l.sun.compassAzimuth ? 180 - l.sun.azimuthDeg : l.sun.azimuthDeg,
+          l.sun.elevationDeg,
+        ),
         color: l.sun.color,
         intensity: l.sun.intensity,
       },
@@ -559,7 +565,7 @@ export function loadTrack(input: unknown): TrackDef {
         ? 16
         : 12
       : r.road
-        ? r.road.widthM
+        ? (r.road.widthM ?? width)
         : (r.surfaces?.NTD?.tileM[1] ?? raceJson.track.roadTextureRepeatM),
     hasElevation,
     groundY: minY < -1 ? Math.floor(minY) - 3 : 0,
@@ -615,6 +621,7 @@ export const MONTE_CARLO = loadTrack(monteCarloJson);
 export const ARDENNES = loadTrack(ardennesJson);
 export const SUZUKA = loadTrack(suzukaJson);
 export const MARINA = loadTrack(marinaJson);
+export const ALBERT = loadTrack(albertJson);
 /** Every map that exists, hidden ones included (data, colliders, tests and `?track=` links still reach them). */
 export const ALL_TRACKS: readonly TrackDef[] = [
   CAT_LAI,
@@ -625,6 +632,7 @@ export const ALL_TRACKS: readonly TrackDef[] = [
   ARDENNES,
   SUZUKA,
   MARINA,
+  ALBERT,
 ];
 /** Maps taken off the menus and the online lobby for now: their code and data stay in place. */
 export const HIDDEN_TRACK_IDS: readonly string[] = [CONG_HOA.id, XA_LO.id, PHAM_VAN_DONG.id];
