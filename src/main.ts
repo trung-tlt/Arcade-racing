@@ -373,6 +373,16 @@ async function boot(): Promise<void> {
     client.id = w.id;
   }
 
+  async function lazyAssetsFor(trackId: string): Promise<{ models: string[]; textures: string[] }> {
+    if (trackId === CAT_LAI.id)
+      return { models: [...CAT_LAI_MODELS, ...CAT_LAI_SHARED_MODELS], textures: CAT_LAI_TEXTURES };
+    if (trackId === MONTE_CARLO.id) return { models: MONTE_CARLO_MODELS, textures: MONTE_CARLO_TEXTURES };
+    if (trackId === ARDENNES.id) return { models: ARDENNES_MODELS, textures: ARDENNES_TEXTURES };
+    if (trackId === SUZUKA.id) return { models: suzukaModels(await loadSuzukaData()), textures: SUZUKA_TEXTURES };
+    if (trackId === MARINA.id) return { models: marinaModels(await loadMarinaData()), textures: MARINA_TEXTURES };
+    return { models: [], textures: [] };
+  }
+
   async function startRace(
     s: RaceSetup,
     mode: GameConfig['mode'] = 'race',
@@ -384,28 +394,13 @@ async function boot(): Promise<void> {
     touchHud?.setActive(true);
     syncMusic('racing');
     resultsShown = false;
-    // Map 1's props (cranes, ships, ~60 houses and trucks, the yard) are fetched the first time it is raced.
-    if (s.trackId === CAT_LAI.id) {
-      await assets.extend({ models: [...CAT_LAI_MODELS, ...CAT_LAI_SHARED_MODELS], textures: CAT_LAI_TEXTURES });
-    }
-    // Map 5's props are not in the boot download: fetch them (3 MB) the first time that map is raced.
-    if (s.trackId === MONTE_CARLO.id) {
-      await assets.extend({ models: MONTE_CARLO_MODELS, textures: MONTE_CARLO_TEXTURES });
-    }
-    // Map 6's props are not in the boot download either (~5 MB): fetched the first time that map is raced.
-    if (s.trackId === ARDENNES.id) {
-      await assets.extend({ models: ARDENNES_MODELS, textures: ARDENNES_TEXTURES });
-    }
-    // Map 7's props, textures and OpenStreetMap data are fetched the first time that map is raced.
-    if (s.trackId === SUZUKA.id) {
-      const data = await loadSuzukaData();
-      await assets.extend({ models: suzukaModels(data), textures: SUZUKA_TEXTURES });
-    }
-    // Map 8's props, textures and OpenStreetMap data are fetched the first time that map is raced.
-    if (s.trackId === MARINA.id) {
-      const data = await loadMarinaData();
-      await assets.extend({ models: marinaModels(data), textures: MARINA_TEXTURES });
-    }
+    // Each map's own props, textures and data are fetched the first time it is raced; the previous map's are freed
+    // first (phones cannot hold every map at once).
+    const lazy = await lazyAssetsFor(s.trackId);
+    game?.dispose(); // normally gone already; nothing may still use the assets released next
+    game = null;
+    assets.release(lazy);
+    await assets.extend(lazy);
     // A fresh canvas per race: a disposed WebGL context can't be reused.
     const canvas = document.createElement('canvas');
     canvas.id = 'game';
@@ -459,12 +454,12 @@ async function boot(): Promise<void> {
     // Used by e2e tests: tear down and rebuild a race N times.
     (window as unknown as { __voltlineApp: unknown }).__voltlineApp = {
       state: (): State => state,
-      /** Tear down and start a fresh practice/race with another vehicle. */
-      start: async (id: string, mode: GameConfig['mode'] = 'practice'): Promise<void> => {
+      /** Tear down and start a fresh practice/race with another vehicle (and optionally another map). */
+      start: async (id: string, mode: GameConfig['mode'] = 'practice', trackId?: string): Promise<void> => {
         game?.dispose();
         game = null;
         stage.replaceChildren();
-        await startRace({ ...setup, carId: id }, mode);
+        await startRace({ ...setup, carId: id, trackId: trackId ?? setup.trackId }, mode);
       },
       cycle: async (n: number): Promise<void> => {
         for (let i = 0; i < n; i++) {

@@ -5,12 +5,12 @@ import type { Assets } from '../core/Assets';
 import { HANDLING, RACE, roadWidthAt, type TrackDef } from '../core/Data';
 import osmJson from '../../data/tracks/cat_lai_osm.json';
 import placementsJson from '../../data/tracks/cat_lai_placements.json';
-import { mergeCarMaterials, mergePropMaterials } from '../vehicle/MergeMaterials';
+import { compactGeometry, mergeCarMaterials, mergePropMaterials } from '../vehicle/MergeMaterials';
 import { seededRng } from './CongHoaDressing';
 import { RoadIndex } from './monteCarloLayout';
 import { protectSpecialMaterials, waterNormalTexture } from './MonteCarlo';
 import { materialKey } from './Sponsors';
-import { DistanceCull, windowInstancesInView } from './Windowed';
+import { windowInstancesInView } from './Windowed';
 import {
   GROUND_Y,
   RoadGrid,
@@ -154,21 +154,120 @@ interface Cell {
   sumX: number;
   sumZ: number;
   n: number;
-  buckets: Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[] }>;
+  /** Placed models (a shared prepared prototype and its world matrix). */
+  items: { proto: THREE.Object3D; at: THREE.Matrix4 }[];
+  /** Hand-made geometries (the mapped buildings), kept as they are and copied into each build. */
+  geos: { key: string; material: THREE.Material; geo: THREE.BufferGeometry }[];
+}
+
+/** Cells merged per frame once the race runs (the first frames build everything in view at once). */
+const BAKES_PER_FRAME = 2;
+
+/** Shared across a map's grids: how many more cells may be merged this frame. */
+interface BakeBudget {
+  left: number;
+}
+
+/**
+ * One cell of a {@link BakeGrid}: holds only the recipe (prototypes + matrices) and merges its meshes when the camera
+ * comes within the window (plus a margin), drops them again (GPU and CPU copies) once the camera is well past it. All
+ * cells merged up front held ~640 MB of vertex data on Map 1, which an iPhone cannot hold (the tab was killed while
+ * loading).
+ */
+class LazyBakeCell extends THREE.Object3D {
+  readonly isLOD = true;
+  autoUpdate = true;
+  private built = false;
+
+  constructor(
+    private readonly cell: Cell,
+    private readonly label: string,
+    private readonly center: THREE.Vector3,
+    private readonly maxDistM: number,
+    private readonly radiusM: number,
+    private readonly budget: BakeBudget,
+  ) {
+    super();
+    this.name = 'bakeCell';
+  }
+
+  update(camera: THREE.Camera): void {
+    const d = camera.position.distanceTo(this.center) - this.radiusM;
+    if (!this.built) {
+      if (d > this.maxDistM + 40 || this.budget.left <= 0) return;
+      this.budget.left--;
+      this.build();
+    } else if (d > this.maxDistM + Math.max(80, this.radiusM)) {
+      this.release();
+      return;
+    }
+    const show = d < this.maxDistM;
+    for (const c of this.children) c.visible = show;
+  }
+
+  private build(): void {
+    this.built = true;
+    const buckets = new Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[] }>();
+    const push = (key: string, material: THREE.Material, geo: THREE.BufferGeometry): void => {
+      let b = buckets.get(key);
+      if (!b) {
+        b = { material, geos: [] };
+        buckets.set(key, b);
+      }
+      b.geos.push(geo);
+    };
+    const world = new THREE.Matrix4();
+    for (const it of this.cell.items) {
+      it.proto.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+        world.multiplyMatrices(it.at, o.matrixWorld);
+        push(bakeKey(o.material), o.material, o.geometry.clone().applyMatrix4(world));
+      });
+    }
+    for (const g of this.cell.geos) push(g.key, g.material, g.geo.clone());
+    for (const [key, b] of buckets) {
+      const common = Object.keys(b.geos[0].attributes).filter((a) => b.geos.every((g) => g.getAttribute(a)));
+      for (const g of b.geos) for (const a of Object.keys(g.attributes)) if (!common.includes(a)) g.deleteAttribute(a);
+      const merged = mergeGeometries(b.geos, false);
+      b.geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, b.material);
+      mesh.name = `${this.label}_${this.cell.cx}_${this.cell.cz}:${key}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      this.add(mesh);
+    }
+  }
+
+  private release(): void {
+    this.built = false;
+    for (const c of [...this.children]) {
+      if (c instanceof THREE.Mesh) c.geometry.dispose();
+      this.remove(c);
+    }
+  }
+
+  /** Frees the merged meshes and the hand-made source geometries (map teardown). */
+  dispose(): void {
+    this.release();
+    for (const g of this.cell.geos) g.geo.dispose();
+  }
 }
 
 /**
  * Bakes static props into one merged mesh per material per square cell of one class; each cell is drawn only while the
- * camera is within the class's window. Models are cloned once and shared by every cell.
+ * camera is within the class's window, and merged only while the camera is near it ({@link LazyBakeCell}). Models are
+ * cloned once and shared by every cell.
  */
 class BakeGrid {
   private readonly cells = new Map<string, Cell>();
-  private readonly world = new THREE.Matrix4();
 
   constructor(
     private readonly protos: Map<string, THREE.Object3D>,
     private readonly assets: Assets,
     private readonly cellM: number,
+    private readonly budget: BakeBudget,
   ) {}
 
   private cell(x: number, z: number): Cell {
@@ -177,19 +276,10 @@ class BakeGrid {
     const k = `${cx},${cz}`;
     let c = this.cells.get(k);
     if (!c) {
-      c = { cx, cz, sumX: 0, sumZ: 0, n: 0, buckets: new Map() };
+      c = { cx, cz, sumX: 0, sumZ: 0, n: 0, items: [], geos: [] };
       this.cells.set(k, c);
     }
     return c;
-  }
-
-  private bucket(c: Cell, key: string, material: THREE.Material): THREE.BufferGeometry[] {
-    let b = c.buckets.get(key);
-    if (!b) {
-      b = { material, geos: [] };
-      c.buckets.set(key, b);
-    }
-    return b.geos;
   }
 
   /** A plain two-sided part (awnings, flags) gets a flipped copy of its triangles and goes one-sided, so it can merge. */
@@ -225,6 +315,8 @@ class BakeGrid {
   private static prepare(root: THREE.Object3D): void {
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+      // Parts sharing one glTF vertex buffer: keep only this part's vertices (each baked copy clones it).
+      o.geometry = compactGeometry(o.geometry as THREE.BufferGeometry, false);
       const m = o.material as THREE.MeshStandardMaterial;
       if (!m.map && m.emissiveIntensity > 0) {
         m.emissive.set(0x000000);
@@ -257,11 +349,7 @@ class BakeGrid {
     c.sumX += x;
     c.sumZ += z;
     c.n++;
-    proto.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
-      this.world.multiplyMatrices(at, o.matrixWorld);
-      this.bucket(c, bakeKey(o.material), o.material).push(o.geometry.clone().applyMatrix4(this.world));
-    });
+    c.items.push({ proto, at: at.clone() });
   }
 
   /** A hand-made geometry (the mapped buildings) in the cell of (x, z), under its own material. */
@@ -270,34 +358,18 @@ class BakeGrid {
     c.sumX += x;
     c.sumZ += z;
     c.n++;
-    this.bucket(c, key, material).push(geo);
+    c.geos.push({ key, material, geo });
   }
 
-  /** Builds the meshes under `parent`, each cell behind a distance cull. Returns the meshes. */
-  build(parent: THREE.Object3D, name: string, windowM: number, keepAlways = false): THREE.Mesh[] {
-    const out: THREE.Mesh[] = [];
+  /** Adds one lazily merged cell per occupied cell under `parent` (see {@link LazyBakeCell}). */
+  build(parent: THREE.Object3D, name: string, windowM: number): LazyBakeCell[] {
+    const out: LazyBakeCell[] = [];
     const half = this.cellM / 2;
     for (const c of this.cells.values()) {
-      const cull = new DistanceCull(
-        new THREE.Vector3(c.sumX / c.n, GROUND_Y, c.sumZ / c.n),
-        keepAlways ? 1e9 : windowM,
-        half * Math.SQRT2,
-      );
-      for (const [key, b] of c.buckets) {
-        const common = Object.keys(b.geos[0].attributes).filter((a) => b.geos.every((g) => g.getAttribute(a)));
-        for (const g of b.geos)
-          for (const a of Object.keys(g.attributes)) if (!common.includes(a)) g.deleteAttribute(a);
-        const merged = mergeGeometries(b.geos, false);
-        b.geos.forEach((g) => g.dispose());
-        if (!merged) continue;
-        const mesh = new THREE.Mesh(merged, b.material);
-        mesh.name = `${name}_${c.cx}_${c.cz}:${key}`;
-        mesh.castShadow = false;
-        mesh.receiveShadow = true;
-        cull.add(mesh);
-        out.push(mesh);
-      }
-      parent.add(cull);
+      const centre = new THREE.Vector3(c.sumX / c.n, GROUND_Y, c.sumZ / c.n);
+      const cell = new LazyBakeCell(c, name, centre, windowM, half * Math.SQRT2, this.budget);
+      parent.add(cell);
+      out.push(cell);
     }
     this.cells.clear();
     return out;
@@ -366,6 +438,10 @@ export class CatLai {
   private readonly quality: (typeof QUALITY)[Quality];
   private readonly disposables: { dispose(): void }[] = [];
   private readonly protos = new Map<string, THREE.Object3D>();
+  /** Static prop cells merge on demand: everything in view on the first frame, then a few per frame. */
+  private readonly bakeBudget: BakeBudget = { left: Infinity };
+  private bakeFrames = 0;
+  private readonly bakeCells: LazyBakeCell[] = [];
   private readonly sky: THREE.Mesh;
   private readonly water: THREE.Mesh;
   private readonly waterNormal: THREE.Texture;
@@ -700,12 +776,12 @@ export class CatLai {
   private buildStatic(inPort: (x: number, z: number) => boolean, onLand: (x: number, z: number) => boolean): void {
     const q = this.quality;
     const grids: Record<PropClass, BakeGrid> = {
-      big: new BakeGrid(this.protos, this.assets, CELL.big),
-      crane: new BakeGrid(this.protos, this.assets, CELL.crane),
-      yard: new BakeGrid(this.protos, this.assets, CELL.yard),
-      street: new BakeGrid(this.protos, this.assets, CELL.street),
-      furniture: new BakeGrid(this.protos, this.assets, CELL.furniture),
-      detail: new BakeGrid(this.protos, this.assets, CELL.detail),
+      big: new BakeGrid(this.protos, this.assets, CELL.big, this.bakeBudget),
+      crane: new BakeGrid(this.protos, this.assets, CELL.crane, this.bakeBudget),
+      yard: new BakeGrid(this.protos, this.assets, CELL.yard, this.bakeBudget),
+      street: new BakeGrid(this.protos, this.assets, CELL.street, this.bakeBudget),
+      furniture: new BakeGrid(this.protos, this.assets, CELL.furniture, this.bakeBudget),
+      detail: new BakeGrid(this.protos, this.assets, CELL.detail, this.bakeBudget),
     };
     const m = new THREE.Matrix4();
     for (const it of this.items) {
@@ -766,7 +842,7 @@ export class CatLai {
     ];
     const g = new THREE.Group();
     g.name = 'static';
-    for (const [cls, w] of baked) grids[cls].build(g, `static_${cls}`, w);
+    for (const [cls, w] of baked) this.bakeCells.push(...grids[cls].build(g, `static_${cls}`, w));
     this.group.add(g);
   }
 
@@ -936,6 +1012,9 @@ export class CatLai {
   update(dt: number, sharedSec?: number): void {
     this.clock = sharedSec ?? this.clock + dt; // online, the race's tick clock: everyone sees the ferries in the same place
     this.sky.position.copy(this.opts.camera.position);
+    // The first frames (grid, countdown camera) merge every cell in view; afterwards a few per frame, so driving
+    // into new cells never stalls a frame.
+    this.bakeBudget.left = ++this.bakeFrames > 3 ? BAKES_PER_FRAME : Infinity;
     this.placeFerries();
     // Ripples drift slowly.
     this.waterNormal.offset.x += dt * 0.0008;
@@ -951,6 +1030,8 @@ export class CatLai {
       if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) o.geometry.dispose();
     });
     for (const d of this.disposables) d.dispose();
+    for (const c of this.bakeCells) c.dispose();
+    this.bakeCells.length = 0;
     const freed = new Set<THREE.Material>();
     for (const p of this.protos.values()) {
       p.traverse((o) => {

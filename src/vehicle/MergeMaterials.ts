@@ -26,6 +26,47 @@ function sharedMaterial(b: Bucket): THREE.MeshStandardMaterial {
   return m;
 }
 
+/**
+ * A copy of `src` holding only the vertices its index uses. glTF primitives of one mesh often share one big vertex
+ * buffer (a car body: 18 materials over one 70k-vertex buffer); cloning each part whole and merging them copied that
+ * buffer once per material (~1M vertices for one car). `copy: false` returns `src` itself when every vertex is used.
+ */
+export function compactGeometry(src: THREE.BufferGeometry, copy = true): THREE.BufferGeometry {
+  const index = src.index;
+  const n = src.getAttribute('position').count;
+  if (!index) return copy ? src.clone() : src;
+  const remap = new Int32Array(n).fill(-1);
+  const order: number[] = [];
+  const idx = new Uint32Array(index.count);
+  for (let i = 0; i < index.count; i++) {
+    const v = index.getX(i);
+    if (remap[v] < 0) {
+      remap[v] = order.length;
+      order.push(v);
+    }
+    idx[i] = remap[v];
+  }
+  if (order.length === n) return copy ? src.clone() : src;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(src.attributes)) {
+    const a = src.getAttribute(name);
+    const size = a.itemSize;
+    // Raw components (no denormalising), interleaved or not.
+    const [data, stride, offset] =
+      a instanceof THREE.InterleavedBufferAttribute
+        ? [a.data.array as ArrayLike<number>, a.data.stride, a.offset]
+        : [a.array as ArrayLike<number>, size, 0];
+    const Arr = (a.array as Float32Array).constructor as new (n: number) => Float32Array;
+    const arr = new Arr(order.length * size);
+    for (let k = 0; k < order.length; k++)
+      for (let c = 0; c < size; c++) arr[k * size + c] = data[order[k] * stride + offset + c];
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size, a.normalized));
+  }
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.name = src.name;
+  return out;
+}
+
 const isStdMesh = (c: THREE.Object3D): c is THREE.Mesh & { material: THREE.MeshStandardMaterial } =>
   c instanceof THREE.Mesh && c.material instanceof THREE.MeshStandardMaterial;
 const isKept = (m: THREE.MeshStandardMaterial): boolean =>
@@ -75,7 +116,7 @@ export function mergeCarMaterials(
       let merged = perBucket.get(cacheKey);
       if (!merged) {
         const parts = group.map((m) => {
-          const g = m.geometry.clone();
+          const g = compactGeometry(m.geometry);
           g.applyMatrix4(m.matrix);
           for (const name of Object.keys(g.attributes))
             if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);

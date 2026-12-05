@@ -4,10 +4,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 const BASE = '/assets/';
 
 export class Assets {
+  /** The boot download: never released. */
+  private readonly base: Set<string>;
+
   private constructor(
     private readonly models: Map<string, THREE.Group>,
     private readonly textures: Map<string, THREE.Texture>,
-  ) {}
+  ) {
+    this.base = new Set([...models.keys(), ...textures.keys()]);
+  }
 
   static async load(
     paths: { models: string[]; textures: string[] },
@@ -63,6 +68,33 @@ export class Assets {
     ]);
   }
 
+  /**
+   * Frees every file loaded by {@link extend} that `keep` does not list (the previous map's props), so switching maps
+   * does not stack each map's models and decoded images in memory (an iPhone tab is killed at ~1.5 GB). Call it only
+   * between races, when no scene uses them.
+   */
+  release(keep: { models: readonly string[]; textures: readonly string[] }): void {
+    const kept = new Set([...keep.models, ...keep.textures]);
+    for (const [p, t] of this.textures) {
+      if (this.base.has(p) || kept.has(p)) continue;
+      freeTexture(t);
+      this.textures.delete(p);
+    }
+    for (const [p, m] of this.models) {
+      if (this.base.has(p) || kept.has(p)) continue;
+      m.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          for (const v of Object.values(mat)) if (v instanceof THREE.Texture) freeTexture(v);
+          mat.dispose();
+        }
+      });
+      this.models.delete(p);
+    }
+  }
+
   hasModel(path: string): boolean {
     return this.models.has(path);
   }
@@ -99,4 +131,11 @@ export class Assets {
     this.models.clear();
     this.textures.clear();
   }
+}
+
+/** Disposes the GPU copy and closes a decoded ImageBitmap at once (otherwise it lives until GC). */
+function freeTexture(t: THREE.Texture): void {
+  t.dispose();
+  const img = t.image as { close?: () => void } | null;
+  if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) img.close();
 }

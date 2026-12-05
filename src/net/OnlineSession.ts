@@ -1,7 +1,9 @@
-import type { NetEvent, ServerMsg, SnapCar, SnapRocket } from '../shared/protocol';
+import { FLAG_WRECKED, type NetEvent, type ServerMsg, type SnapCar, type SnapRocket } from '../shared/protocol';
 import { ClockSync } from './ClockSync';
 import { Interpolator, PoseSmoother, type RemotePose } from './Interpolator';
 import { Reconciler, type ReconcileBody, type ReconcileResult } from './Reconciler';
+
+const ZERO3: [number, number, number] = [0, 0, 0];
 
 type Snap = Extract<ServerMsg, { t: 'snap' }>;
 
@@ -190,7 +192,10 @@ export class OnlineSession {
       this.log.push({ kind: 'snap', errM: 0, errRad: 0, nearOther: false, tick: m.tick });
       this.lastSnapTick = -1;
     } else {
-      const res = this.reconciler.onSnapshot(m.tick, c, body, this.localTick, this.clientAuthority);
+      // A wreck is frozen (body disabled) but its snapshot keeps the last velocity: dead-reckoning that ahead by the
+      // lead moved the wreck ~17 m (at 180 km/h) at every snapshot. Frozen means still.
+      const srv = (c.fl & FLAG_WRECKED) !== 0 ? { ...c, v: ZERO3, w: ZERO3 } : c;
+      const res = this.reconciler.onSnapshot(m.tick, srv, body, this.localTick, this.clientAuthority);
       this.reconcileNitro(m.tick, c.nb);
       const near = m.cars.some((o) => o.id !== c.id && Math.hypot(o.p[0] - c.p[0], o.p[2] - c.p[2]) < 9);
       this.log.push({
