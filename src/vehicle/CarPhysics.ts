@@ -146,6 +146,8 @@ export class CarPhysics {
   /** Yaw rate (rad/s) added at the next step, then cleared: puddle twitches. */
   private pendingYawKick = 0;
   private lastHSpeed = 0;
+  /** Fixed steps left in the settle window after a hard hit (roll / pitch rate and upward speed capped). */
+  private settleSteps = 0;
   private lastVx = 0;
   private lastVz = 0;
   /** Horizontal velocity at the end of the previous step and of this one (m/s): the hit rules compare them. */
@@ -474,6 +476,25 @@ export class CarPhysics {
     this.body.addTorque({ x: fx * t, y: fy * t, z: fz * t }, true);
   }
 
+  /** Limit the roll and pitch rates (about the body's forward and left axes) to `max` rad/s; yaw is untouched. */
+  private capTilt(max: number): void {
+    const q = this.body.rotation();
+    const w = this.body.angvel();
+    // Body axes from the quaternion: forward = q·(0,0,1), left = q·(1,0,0), up = q·(0,1,0).
+    const fx = 2 * (q.x * q.z + q.w * q.y);
+    const fy = 2 * (q.y * q.z - q.w * q.x);
+    const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const lx = 1 - 2 * (q.y * q.y + q.z * q.z);
+    const ly = 2 * (q.x * q.y + q.w * q.z);
+    const lz = 2 * (q.x * q.z - q.w * q.y);
+    const roll = w.x * fx + w.y * fy + w.z * fz;
+    const pitch = w.x * lx + w.y * ly + w.z * lz;
+    const r2 = clamp(roll, -max, max) - roll;
+    const p2 = clamp(pitch, -max, max) - pitch;
+    if (r2 === 0 && p2 === 0) return;
+    this.body.setAngvel({ x: w.x + fx * r2 + lx * p2, y: w.y + fy * r2 + ly * p2, z: w.z + fz * r2 + lz * p2 }, true);
+  }
+
   /** Runs after `world.step()`: reads results back for rendering and gameplay. */
   postStep(): void {
     if (this.puppet) return;
@@ -491,17 +512,27 @@ export class CarPhysics {
     this.impactStrength = Math.max(0, this.lastHSpeed - hs);
     // A hard hit (another car's edge, a traffic body) must never throw the car skywards or into a spin: cap what the
     // collision can add vertically and rotationally. Ramp and crest jumps are wheel-driven and not affected.
-    if (this.impactStrength > this.h.body.impactClampMinMps) {
+    const b = this.h.body;
+    if (this.impactStrength > b.impactClampMinMps) {
       // ...nor press it down through the road (a rival ramming a parked car, or riding over its roof).
-      const vy = Math.min(this.h.body.maxUpAfterImpactMps, Math.max(-this.h.body.maxDownAfterImpactMps, v.y));
+      const vy = Math.min(b.maxUpAfterImpactMps, Math.max(-b.maxDownAfterImpactMps, v.y));
       if (vy !== v.y) this.body.setLinvel({ x: v.x, y: vy, z: v.z }, true);
       const w = this.body.angvel();
       const spin = Math.hypot(w.x, w.y, w.z);
-      const maxSpin = this.h.body.maxSpinAfterImpactRadS;
+      const maxSpin = b.maxSpinAfterImpactRadS;
       if (spin > maxSpin) {
         const k = maxSpin / spin;
         this.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
       }
+      this.settleSteps = Math.round(b.impactSettleSec * 60);
+    }
+    if (this.settleSteps > 0) {
+      // For a moment after a hard hit (a wall's kink, a kerb at 250 km/h) the car may still yaw, but not roll or pitch
+      // fast, and not bounce up: the light, fast cars were tipped onto two wheels a few steps after the contact itself.
+      this.settleSteps--;
+      this.capTilt(b.maxTiltRateAfterImpactRadS);
+      const v3 = this.body.linvel();
+      if (v3.y > b.maxUpWhileSettlingMps) this.body.setLinvel({ x: v3.x, y: b.maxUpWhileSettlingMps, z: v3.z }, true);
     }
     this.velBefore.x = this.lastVx;
     this.velBefore.z = this.lastVz;
@@ -592,6 +623,7 @@ export class CarPhysics {
     this.steerAngle = 0;
     this.lean = 0;
     this.lastHSpeed = 0;
+    this.settleSteps = 0;
     this.lastVx = 0;
     this.lastVz = 0;
     this.readPose(this.curr);

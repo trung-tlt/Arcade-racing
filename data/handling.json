@@ -14,7 +14,10 @@
     "impactClampMinMps": 4,
     "maxUpAfterImpactMps": 5,
     "maxDownAfterImpactMps": 6,
-    "maxSpinAfterImpactRadS": 9
+    "maxSpinAfterImpactRadS": 9,
+    "impactSettleSec": 0.4,
+    "maxTiltRateAfterImpactRadS": 1.2,
+    "maxUpWhileSettlingMps": 2
   },
   "brake": {
     "absMu": 1.05,
