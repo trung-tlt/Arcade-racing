@@ -3,19 +3,7 @@ import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import type { Assets } from '../core/Assets';
 import { roadWidthAt, type TrackDef } from '../core/Data';
-import {
-  GROUND_Y,
-  SKYLINE_M,
-  WATER_Y,
-  albertWindowFor,
-  dayFacade,
-  flightAt,
-  inPitZone,
-  placedYaw,
-  runoffAt,
-  turnRates,
-  type Side,
-} from './albertLayout';
+import { flightAt, inPitZone, runoffAt, turnRates, dayFacade, type Side } from './albertLayout';
 import {
   CellBins,
   circuitKerbs,
@@ -27,7 +15,9 @@ import {
   type Built,
 } from './circuitKit';
 import { InstancePool, StaticBake } from './instancing';
-import { planTowers, type OsmBuilding, type Pt, type Tower } from './marinaLayout';
+import { clearOfRoad, planTowers, type OsmBuilding, type Pt, type Tower } from './marinaLayout';
+import { ALBERT_THEME, SHANGHAI_THEME, type ParkTheme } from './parkThemes';
+import { planGround, type WaterArea } from './shanghaiLayout';
 import { StartGantry } from './MonteCarlo';
 import { skyMaterial } from './skyDome';
 import {
@@ -54,65 +44,71 @@ interface OsmPoly {
   holes?: Pt[][];
 }
 
-/** The trimmed OpenStreetMap extract (`scripts/trim-osm.mjs`): x, n in metres, world z = -n. */
-export interface AlbertOsm {
+/** A map's OpenStreetMap extract: x, n in metres, world z = -n. */
+export interface ParkOsm {
   roads: { type: string; w: number; p: Pt[]; bridge: boolean; tunnel: boolean }[];
   buildings: OsmBuilding[];
   parks: OsmPoly[];
   pitches: OsmPoly[];
-  waterUnion: { outer: Pt[] }[];
+  waterUnion: WaterArea[];
+  landuse?: OsmPoly[];
 }
 
-export interface AlbertData {
+export interface ParkData {
   placements: SuzukaPlacements;
-  osm: AlbertOsm;
+  osm: ParkOsm;
 }
-let DATA: AlbertData | null = null;
+const DATA = new Map<string, ParkData>();
 
-/** The big data files are fetched the first time the map is raced (OSM extract 1.8 MB, placements 1.1 MB). */
-export async function loadAlbertData(base = '/assets/tracks/'): Promise<AlbertData> {
-  if (DATA) return DATA;
+export const parkTheme = (trackId: string): ParkTheme | undefined =>
+  [ALBERT_THEME, SHANGHAI_THEME].find((t) => t.id === trackId);
+
+/** The big data files are fetched the first time the map is raced. */
+export async function loadParkData(id: string, base = '/assets/tracks/'): Promise<ParkData> {
+  const cached = DATA.get(id);
+  if (cached) return cached;
   const get = async <T>(name: string): Promise<T> => {
     const res = await fetch(`${base}${name}`);
-    if (!res.ok) throw new Error(`Albert Park data not loaded: ${name} (${res.status})`);
+    if (!res.ok) throw new Error(`Map data not loaded: ${name} (${res.status})`);
     return (await res.json()) as T;
   };
   const [placements, osm] = await Promise.all([
-    get<SuzukaPlacements>('albert_park_placements.json'),
-    get<AlbertOsm>('albert_park_osm.json'),
+    get<SuzukaPlacements>(`${id}_placements.json`),
+    get<ParkOsm>(`${id}_osm.json`),
   ]);
-  DATA = { placements, osm };
-  return DATA;
+  const data = { placements, osm };
+  DATA.set(id, data);
+  return data;
 }
 
-export function setAlbertData(d: AlbertData): void {
-  DATA = d;
+function parkData(id: string): ParkData {
+  const d = DATA.get(id);
+  if (!d) throw new Error(`Map data not loaded for ${id}: call loadParkData() first`);
+  return d;
 }
 
-export function albertPlacements(): SuzukaPlacements {
-  if (!DATA) throw new Error('Albert Park data not loaded: call loadAlbertData() first');
-  return DATA.placements;
-}
+export const parkPlacements = (id: string): SuzukaPlacements => parkData(id).placements;
 
 /** Every GLB the map draws (placements, the start gantry), relative to /assets/. */
-export function albertModels(data: AlbertData): string[] {
+export function parkModels(data: ParkData): string[] {
   const out = new Set<string>([GANTRY]);
   for (const rows of Object.values(data.placements.groups)) for (const r of rows) out.add(r.model);
   return [...out];
 }
 
 /** Standalone textures (everything else is embedded in the GLBs). */
-export const ALBERT_TEXTURES: string[] = [
-  'textures/spa_road.png',
-  'textures/spa_markings.png',
-  'textures/spa_kerb.png',
-  'textures/spa_gravel.png',
-  'textures/spa_clouds.png',
-  'textures/ap_grass.png',
-  'textures/ap_bluestone.png',
-  'textures/ap_win_glass.png',
-  'textures/ap_win_resi.png',
-];
+export function parkTextures(id: string): string[] {
+  const theme = parkTheme(id);
+  if (!theme) return [];
+  return [
+    'textures/spa_road.png',
+    'textures/spa_markings.png',
+    'textures/spa_kerb.png',
+    'textures/spa_gravel.png',
+    'textures/spa_clouds.png',
+    ...Object.values(theme.tex),
+  ];
+}
 
 /** Windows tile every 12 m on the extruded buildings. */
 const FACADE_TILE_M = 12;
@@ -124,6 +120,8 @@ const FLAT_CELL_M = 1800;
 /** Low-rise blocks are drawn within this distance (m); the skyline always. */
 const LOW_RANGE_M = 1300;
 const SKY_RADIUS = 2600;
+const RING_RADIUS = 2500;
+const RING_HEIGHT = 270;
 /** The city centre is 3 to 4.6 km north across the lake: the camera must reach it. */
 const FAR_M = 5200;
 const MOVE_M = 12;
@@ -132,28 +130,11 @@ const TURN_RAD = (6 * Math.PI) / 180;
 const FLY_MPS = 62;
 const PUFF_SEC = 0.12;
 const PUFFS = 70;
-/** Static venue models baked per material into chunks (everything else is instanced in a window round the camera). */
-const BAKED =
-  /stand_|pit_building|pit_wall|transporter|hospitality|main_stage|marquee|food_truck|paddock_tent|toilets|first_aid|info_booth|big_screen|tv_tower|corner_sign|distance_board|entry_gate|overpass|marshal_post|boatshed|ferris_wheel/;
-const isBaked = (model: string): boolean => BAKED.test(model);
 const BAKE_CELL_M = 600;
 /** Venue chunks are drawn within this distance (m) of the camera (their centre). */
 const VENUE_RANGE_M = 1000;
 /** Venue groups kept at least this far (m) from the centre line. */
 const OFF_ROAD_M = 11;
-const OFF_ROAD_GROUPS = new Set([
-  'gates',
-  'amenities',
-  'fanzone',
-  'paddock',
-  'hospitality',
-  'trees',
-  'crowd',
-  'lake',
-  'trams',
-]);
-/** Big corners get the long gravel traps (the pack's rule, by corner id). */
-const BIG_CORNERS = /^T(1|3|6|9|11|13)\b/;
 
 interface Windowed {
   grid: ItemGrid;
@@ -170,12 +151,14 @@ interface Plane {
 }
 
 /**
- * Albert Park Lake Circuit (Map 9): a bright parkland circuit round a lake. Flat grass at 5 m with the lake and the bay
- * cut out of it, bluestone edges, the park's lawns and sports grounds, OSM streets, ~7,000 extruded buildings (the city
- * skyline across the lake always drawn), grass verges and gravel traps beside the road, ~10,000 placed props drawn in a
- * window around the camera, and an air show over the pit straight. Everything the cars touch is the generic track.
+ * A circuit in flat daylight country (Map 9 Albert Park, Map 10 Shanghai Jiading; `parkThemes.ts` holds what differs):
+ * grass with the water cut out of it and stone edges, OSM lawns, sports grounds, land use, streets and extruded
+ * buildings, run-off and gravel beside the road, thousands of placed props drawn in a window around the camera, and an
+ * air show where the placements list planes. Everything the cars touch is the generic track.
  */
-export class AlbertPark {
+export class ParkCircuit {
+  private readonly theme: ParkTheme;
+  private readonly ring: THREE.Mesh | null;
   readonly group = new THREE.Group();
   readonly gantry: StartGantry;
   private readonly disposables: { dispose(): void }[] = [];
@@ -215,8 +198,11 @@ export class AlbertPark {
     private readonly path: TrackPath,
     private readonly opts: { camera: THREE.Camera; quality: Quality; renderer?: THREE.WebGLRenderer },
   ) {
-    if (!DATA) throw new Error('Albert Park data not loaded: call loadAlbertData() first');
-    this.group.name = 'albert_park';
+    const theme = parkTheme(def.id);
+    if (!theme) throw new Error(`No park theme for track "${def.id}"`);
+    this.theme = theme;
+    const data = parkData(def.id);
+    this.group.name = def.id;
     this.shift = (def.raw.startShiftT as number | undefined) ?? 0;
     const cam = opts.camera as THREE.PerspectiveCamera;
     if (cam.isPerspectiveCamera) {
@@ -226,13 +212,14 @@ export class AlbertPark {
     }
     this.sky = this.buildSky();
     this.clouds = this.buildClouds();
-    this.buildGround(DATA.osm);
+    this.ring = this.buildSkylineRing();
+    this.buildGround(data.osm);
     this.water = this.buildWater();
-    this.buildBuildings(DATA.osm);
+    this.buildBuildings(data.osm);
     this.buildRunoff();
     this.buildPaint();
-    this.buildPlaced(DATA.placements);
-    this.flight = this.buildPlanes(DATA.placements);
+    this.buildPlaced(data.placements);
+    this.flight = this.buildPlanes(data.placements);
     this.puffAge = new Float32Array(this.planes.length * PUFFS).fill(-1);
     if (this.planes.length > 0) this.puffs = this.buildPuffs();
     this.gantry = new StartGantry(assets, path, this.group, 0, GANTRY);
@@ -307,6 +294,29 @@ export class AlbertPark {
     return mesh;
   }
 
+  /** The painted far skyline round the horizon, where the theme has one. Follows the camera. */
+  private buildSkylineRing(): THREE.Mesh | null {
+    const name = this.theme.tex.skylineRing;
+    if (!name) return null;
+    const t = this.tex(name);
+    t.repeat.set(3, 1);
+    const mat = new THREE.MeshBasicMaterial({
+      map: t,
+      transparent: true,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    const g = new THREE.CylinderGeometry(RING_RADIUS, RING_RADIUS, RING_HEIGHT, 96, 1, true);
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.name = 'skyline_ring';
+    mesh.renderOrder = -998;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    this.disposables.push(g, mat);
+    return mesh;
+  }
+
   // ------------------------------------------------------------------------------------------------ ground and water
 
   private flatPoly(poly: OsmPoly, uvM: number): THREE.BufferGeometry | null {
@@ -327,8 +337,10 @@ export class AlbertPark {
     return g;
   }
 
-  private buildGround(osm: AlbertOsm): void {
+  private buildGround(osm: ParkOsm): void {
+    const { groundY, waterY } = this.theme;
     const water = osm.waterUnion.filter((w) => polyArea(w.outer) >= 400);
+    const plan = planGround(water);
     const ext = 9000;
     const outer = new THREE.Shape([
       new THREE.Vector2(-ext, -ext),
@@ -336,35 +348,44 @@ export class AlbertPark {
       new THREE.Vector2(ext, ext),
       new THREE.Vector2(-ext, ext),
     ]);
-    for (const w of water) outer.holes.push(new THREE.Path(w.outer.map(([x, n]) => new THREE.Vector2(x, n))));
+    for (const ring of plan.cuts) outer.holes.push(new THREE.Path(ring.map(([x, n]) => new THREE.Vector2(x, n))));
     const g = new THREE.ShapeGeometry(outer);
     g.rotateX(-Math.PI / 2);
     const uv = g.attributes.uv;
     const pos = g.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 12, pos.getZ(i) / 12);
-    const grass = this.tex('textures/ap_grass.png');
+    const grass = this.tex(this.theme.tex.grass);
     const mat = new THREE.MeshStandardMaterial({ map: grass, color: '#9AAA88', roughness: 0.95 });
     const ground = new THREE.Mesh(g, mat);
     ground.name = 'ground';
-    ground.position.y = GROUND_Y - 0.3;
+    ground.position.y = groundY - 0.3;
     ground.receiveShadow = true;
     ground.frustumCulled = false;
     this.group.add(ground);
     this.disposables.push(g, mat);
+    for (const island of plan.islands) {
+      const ig = this.flatPoly({ p: island.ring, holes: island.holes }, 12);
+      if (!ig) continue;
+      const land = new THREE.Mesh(ig, mat);
+      land.name = 'ground_island';
+      land.position.y = groundY - 0.3;
+      land.receiveShadow = true;
+      this.group.add(land);
+      this.disposables.push(ig);
+    }
 
-    // Bluestone edges from the grass down into the lake and the bay.
+    // Stone edges from the grass down into the water.
     const qp: number[] = [];
     const qu: number[] = [];
     const qi: number[] = [];
-    for (const w of water) {
-      const ring = w.outer;
+    for (const ring of [...plan.cuts, ...plan.islands.flatMap((i) => [i.ring, ...i.holes])]) {
       for (let i = 0; i < ring.length; i++) {
         const [xa, na] = ring[i];
         const [xb, nb] = ring[(i + 1) % ring.length];
         const l = Math.hypot(xb - xa, nb - na);
         if (l < 0.2) continue;
         const b = qp.length / 3;
-        qp.push(xa, GROUND_Y - 0.3, -na, xb, GROUND_Y - 0.3, -nb, xa, WATER_Y - 0.5, -na, xb, WATER_Y - 0.5, -nb);
+        qp.push(xa, groundY - 0.3, -na, xb, groundY - 0.3, -nb, xa, waterY - 0.5, -na, xb, waterY - 0.5, -nb);
         qu.push(0, 1, l / 4, 1, 0, 0, l / 4, 0);
         qi.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       }
@@ -375,7 +396,7 @@ export class AlbertPark {
     qg.setIndex(qi);
     qg.computeVertexNormals();
     const qm = new THREE.MeshStandardMaterial({
-      map: this.tex('textures/ap_bluestone.png'),
+      map: this.tex(this.theme.tex.edge),
       roughness: 0.9,
       side: THREE.DoubleSide,
     });
@@ -403,10 +424,21 @@ export class AlbertPark {
       polygonOffsetUnits: -2,
     });
     this.disposables.push(lawn, pitch);
-    for (const [list, mat, uvM, y, name] of [
-      [osm.parks, lawn, 14, GROUND_Y - 0.24, 'parks'],
-      [osm.pitches, pitch, 8, GROUND_Y - 0.2, 'pitches'],
-    ] as const) {
+    const layers: [OsmPoly[], THREE.Material, number, number, string][] = [
+      [osm.parks, lawn, 14, groundY - 0.24, 'parks'],
+      [osm.pitches.filter((x) => x.type !== 'sports_centre'), pitch, 8, groundY - 0.2, 'pitches'],
+    ];
+    const farmTex = this.theme.tex.farm;
+    if (farmTex && osm.landuse) {
+      const farm = new THREE.MeshStandardMaterial({ map: this.tex(farmTex), color: '#C8C8B0', roughness: 0.95 });
+      const paved = new THREE.MeshStandardMaterial({ color: '#9A9890', roughness: 0.95 });
+      this.disposables.push(farm, paved);
+      layers.unshift(
+        [osm.landuse.filter((x) => x.type !== 'farmland'), paved, 20, groundY - 0.28, 'landuse'],
+        [osm.landuse.filter((x) => x.type === 'farmland'), farm, 40, groundY - 0.26, 'farmland'],
+      );
+    }
+    for (const [list, mat, uvM, y, name] of layers) {
       const bins = new CellBins(FLAT_CELL_M);
       for (const pk of list) {
         if (pk.p.length < 3) continue;
@@ -449,7 +481,7 @@ export class AlbertPark {
         const rx = ((nb - na) / l) * (r.w / 2);
         const rn = (-(xb - xa) / l) * (r.w / 2);
         const b = rp.length / 3;
-        const y = GROUND_Y - 0.16;
+        const y = groundY - 0.16;
         rp.push(xa - rx, y, -(na - rn), xa + rx, y, -(na + rn), xb - rx, y, -(nb - rn), xb + rx, y, -(nb + rn));
         ru.push(0, 0, 1, 0, 0, l / 14, 1, l / 14);
         ri.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
@@ -488,7 +520,7 @@ export class AlbertPark {
           ? new THREE.Vector3(-day.sun.dir[0], -day.sun.dir[1], -day.sun.dir[2]).normalize()
           : new THREE.Vector3(0, 1, 0),
         sunColor: 0xffffff,
-        waterColor: 0x1d4a5c,
+        waterColor: this.theme.water.reflect,
         distortionScale: 1.6,
         fog: true,
         alpha: 1,
@@ -497,12 +529,12 @@ export class AlbertPark {
       mesh = water;
       this.disposables.push(normals);
     } else {
-      const mat = new THREE.MeshStandardMaterial({ color: '#2C5B6C', roughness: 0.12, metalness: 0.35 });
+      const mat = new THREE.MeshStandardMaterial({ color: this.theme.water.plain, roughness: 0.12, metalness: 0.35 });
       mesh = new THREE.Mesh(geo, mat);
       this.disposables.push(mat);
     }
     mesh.name = 'water';
-    mesh.position.y = WATER_Y;
+    mesh.position.y = this.theme.waterY;
     mesh.frustumCulled = false;
     this.group.add(mesh);
     this.disposables.push(geo);
@@ -512,11 +544,15 @@ export class AlbertPark {
   // ------------------------------------------------------------------------------------------------ buildings
 
   /** The OSM footprints raised to their real heights: glass towers in the city, render and brick round the park. */
-  private buildBuildings(osm: AlbertOsm): void {
-    const towers = planTowers(osm.buildings, []);
-    const glass = this.tex('textures/ap_win_glass.png');
+  private buildBuildings(osm: ParkOsm): void {
+    const { groundY, skylineM } = this.theme;
+    const towers = planTowers(
+      osm.buildings.filter((b) => this.theme.keepBuilding(b)),
+      [],
+    );
+    const glass = this.tex(this.theme.tex.glass);
     glass.repeat.set(1 / FACADE_TILE_M, 1 / FACADE_TILE_M);
-    const resi = this.tex('textures/ap_win_resi.png');
+    const resi = this.tex(this.theme.tex.resi);
     resi.repeat.set(1 / FACADE_TILE_M, 1 / FACADE_TILE_M);
     const walls = [
       new THREE.MeshStandardMaterial({ map: glass, color: '#D8E2EC', roughness: 0.15, metalness: 0.6 }),
@@ -533,11 +569,11 @@ export class AlbertPark {
     const low = new CellBins(CELL_M);
     const tall = new CellBins(SKYLINE_CELL_M);
     towers.forEach((t, i) => {
-      const g = extrude(t);
+      const g = extrude(t, groundY);
       if (!g) return;
       const facade = dayFacade(t, i);
       const [cx, cn] = t.poly[0];
-      if (t.top > SKYLINE_M) tall.add(cx, -cn, facade + 10, g);
+      if (t.top > skylineM) tall.add(cx, -cn, facade + 10, g);
       else low.add(cx, -cn, facade, g);
     });
     for (const { key, geo } of [...low.merged(), ...tall.merged()]) {
@@ -568,19 +604,20 @@ export class AlbertPark {
     const L = path.lengthM;
     const rates = turnRates(path.tx, path.tz, L);
     const corners = (def.raw.corners as { id: string; t: number }[] | undefined) ?? [];
-    const big = corners.filter((c) => BIG_CORNERS.test(c.id)).map((c) => c.t);
+    const ro = this.theme.runoff;
+    const big = corners.filter((c) => ro.bigCorners.test(c.id)).map((c) => c.t);
     const pit = (def.raw.startLine as { pitLane?: { entryT: number; exitT: number; lateralM: number[] } }).pitLane;
     const pitSide: Side = 'right';
     const pitOut = pit ? Math.max(...pit.lateralM) : 0;
     const half = (t: number): number => roadWidthAt(def, t) / 2;
     const pitAt = (t: number): boolean => !!pit && inPitZone(t, pit.entryT, pit.exitT, L);
     const plan: { outside: boolean; gravelToM: number }[][] = (['left', 'right'] as Side[]).map((side) =>
-      Array.from({ length: n }, (_, i) => runoffAt(i, side, rates, L, big)),
+      Array.from({ length: n }, (_, i) => runoffAt(i, side, rates, L, big, ro)),
     );
     // Game lateral is + = the car's left; the right side is the negative span.
     const span = (side: Side, a: number, b: number, t: number): [number, number] =>
       side === 'left' ? [half(t) + a, half(t) + b] : [-(half(t) + b), -(half(t) + a)];
-    const grassT = this.tex('textures/ap_grass.png');
+    const grassT = this.tex(this.theme.tex.grass);
     const roadT = this.tex('textures/spa_road.png');
     const gravelT = this.tex('textures/spa_gravel.png');
     const verge = new THREE.MeshStandardMaterial({ map: grassT, color: '#A8B894', roughness: 0.95 });
@@ -593,9 +630,19 @@ export class AlbertPark {
       const p = plan[k];
       const isPit = (t: number): boolean => side === pitSide && pitAt(t);
       const parts: [THREE.Material, (i: number, t: number) => [number, number] | null, number, number][] = [
-        [verge, (i, t) => (!p[i].outside && !isPit(t) ? span(side, 0, 6.4, t) : null), -0.035, 1 / 6],
-        [runoff, (i, t) => (p[i].outside && !isPit(t) ? span(side, 0, 5.4, t) : null), -0.02, 1 / 15],
-        [gravel, (i, t) => (p[i].outside && !isPit(t) ? span(side, 5.4, p[i].gravelToM, t) : null), -0.03, 1 / 6],
+        [
+          ro.verge === 'grass' ? verge : runoff,
+          (i, t) => (!p[i].outside && !isPit(t) ? span(side, 0, ro.vergeM, t) : null),
+          -0.035,
+          1 / 6,
+        ],
+        [runoff, (i, t) => (p[i].outside && !isPit(t) ? span(side, 0, ro.outsideAsphaltM, t) : null), -0.02, 1 / 15],
+        [
+          gravel,
+          (i, t) => (p[i].outside && !isPit(t) ? span(side, ro.outsideAsphaltM, p[i].gravelToM, t) : null),
+          -0.03,
+          1 / 6,
+        ],
         [apron, (_i, t) => (isPit(t) ? span(side, 0, pitOut, t) : null), -0.01, 1 / 15],
       ];
       for (const [mat, range, lift, vPerM] of parts) {
@@ -620,6 +667,7 @@ export class AlbertPark {
   // ------------------------------------------------------------------------------------------------ placed props
 
   private buildPlaced(placements: SuzukaPlacements): void {
+    const groundY = this.theme.groundY;
     // Venue props were placed against one stretch of the lap; a few land beside another. Keep them off the road.
     const near = nearTrackTest(this.path);
     const fixed: SuzukaPlacements = {
@@ -627,22 +675,28 @@ export class AlbertPark {
         Object.entries(placements.groups).map(([k, rows]) => [
           k,
           rows
-            .filter((r) => !OFF_ROAD_GROUPS.has(k) || !near(r.x, r.z, OFF_ROAD_M))
-            .map((r) => ({ ...r, rotY: placedYaw(r.model, r.rotY) })),
+            .filter((r) => !this.theme.offRoadGroups.includes(k) || !near(r.x, r.z, OFF_ROAD_M))
+            .map((r) => ({ ...r, rotY: this.theme.placedYaw(r.model, r.rotY) })),
         ]),
       ),
     };
     const byModel = planPlacements(
       fixed,
-      () => GROUND_Y,
+      () => groundY,
       (t) => this.path.pointAt((((t - this.shift) % 1) + 1) % 1).y,
     );
     byModel.delete(GANTRY);
     byModel.delete(PLANE);
+    // Barrier runs that reach onto another stretch of the road are left out (as on Map 8).
+    for (const [model, items] of byModel)
+      byModel.set(
+        model,
+        clearOfRoad(model, items, this.path, (t) => roadWidthAt(this.def, t) / 2),
+      );
     // The venue's buildings never move: bake them per material into 600 m chunks (one draw per material per chunk).
     const chunks = new Map<string, { bake: StaticBake; x: number; z: number; n: number }>();
     for (const [model, items] of byModel) {
-      if (!isBaked(model)) continue;
+      if (!this.theme.baked.test(model)) continue;
       for (const it of items) {
         const k = `${Math.floor(it.x / BAKE_CELL_M)},${Math.floor(it.z / BAKE_CELL_M)}`;
         let c = chunks.get(k);
@@ -664,7 +718,7 @@ export class AlbertPark {
       this.venue.push({ group: g, x: c.x / c.n, z: c.z / c.n });
     }
     for (const [model, items] of byModel) {
-      const base = albertWindowFor(model);
+      const base = this.theme.windowFor(model);
       const cfg: WindowCfg = { ...base, cap: Math.min(items.length, base.cap) };
       const pool = new InstancePool(this.group, this.assets, model, cfg.cap, false);
       for (const m of pool.meshes) m.visible = false;
@@ -676,6 +730,7 @@ export class AlbertPark {
 
   /** The three display planes, in the formation the placements give, flying a loop over the park. */
   private buildPlanes(p: SuzukaPlacements): { x: number; y: number; z: number; heading: number } | null {
+    const groundY = this.theme.groundY;
     const rows = p.groups.air ?? [];
     if (rows.length === 0) return null;
     const lead = rows[0];
@@ -693,10 +748,10 @@ export class AlbertPark {
         back: -(dx * fx + dz * fz),
         // Right of travel is (-fz, fx).
         right: dx * -fz + dz * fx,
-        up: (typeof r.y === 'number' ? r.y : GROUND_Y + 160) - (typeof lead.y === 'number' ? lead.y : GROUND_Y + 160),
+        up: (typeof r.y === 'number' ? r.y : groundY + 160) - (typeof lead.y === 'number' ? lead.y : groundY + 160),
       });
     }
-    const y = typeof lead.y === 'number' ? lead.y : GROUND_Y + 160;
+    const y = typeof lead.y === 'number' ? lead.y : groundY + 160;
     return { x: lead.x, y, z: lead.z, heading };
   }
 
@@ -761,6 +816,7 @@ export class AlbertPark {
     const cam = this.opts.camera;
     this.time += dt;
     this.sky.position.copy(cam.position);
+    this.ring?.position.set(cam.position.x, RING_HEIGHT * 0.35, cam.position.z);
     this.clouds.position.set(cam.position.x, 2200, cam.position.z);
     this.updatePlanes(dt);
     const w = this.water.material;
@@ -802,7 +858,7 @@ export class AlbertPark {
 }
 
 /** One extruded building: walls UV'd in metres (u along the wall, v up), roof caps in group 1. */
-function extrude(t: Tower): THREE.BufferGeometry | null {
+function extrude(t: Tower, groundY: number): THREE.BufferGeometry | null {
   let g: THREE.BufferGeometry;
   try {
     g = new THREE.ExtrudeGeometry(new THREE.Shape(t.poly.map(([x, n]) => new THREE.Vector2(x, n))), {
@@ -813,7 +869,7 @@ function extrude(t: Tower): THREE.BufferGeometry | null {
     return null;
   }
   g.rotateX(-Math.PI / 2);
-  g.translate(0, GROUND_Y + t.base, 0);
+  g.translate(0, groundY + t.base, 0);
   g.computeVertexNormals();
   const p = g.attributes.position;
   const uv = g.attributes.uv;
@@ -823,7 +879,7 @@ function extrude(t: Tower): THREE.BufferGeometry | null {
     if (Math.abs(nn.getY(i)) > 0.5) continue;
     const ax = Math.abs(nn.getX(i));
     const az = Math.abs(nn.getZ(i));
-    uv.setXY(i, (ax > az ? p.getZ(i) : p.getX(i)) + uo, p.getY(i) - GROUND_Y);
+    uv.setXY(i, (ax > az ? p.getZ(i) : p.getX(i)) + uo, p.getY(i) - groundY);
   }
   const idx = g.index ? Array.from(g.index.array) : Array.from({ length: p.count }, (_, i) => i);
   const walls: number[] = [];

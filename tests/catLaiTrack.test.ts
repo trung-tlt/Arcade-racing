@@ -10,6 +10,7 @@ import {
   SUZUKA,
   MARINA,
   ALBERT,
+  SHANGHAI,
   ALL_TRACKS,
   getTrack,
   interpolateByT,
@@ -166,7 +167,7 @@ describe('Cat Lai v2 track data', () => {
       [0.929, 1],
     ]);
     expect(
-      ALL_TRACKS.filter((t) => t !== CAT_LAI && t !== SUZUKA && t !== MARINA && t !== ALBERT).every(
+      ALL_TRACKS.filter((t) => t !== CAT_LAI && t !== SUZUKA && t !== MARINA && t !== ALBERT && t !== SHANGHAI).every(
         (t) => t.sidewalkT === null && t.widthByT === null,
       ),
     ).toBe(true);

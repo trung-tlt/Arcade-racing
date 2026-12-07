@@ -20,7 +20,7 @@ gamepad or touch (phones, landscape): nothing to install.
 
 ## Features
 
-- **11 vehicles, 6 maps**, from a balanced coupe to a heavy brawler, an open-wheel racer, scooters and motorbikes. Each
+- **11 vehicles, 7 maps**, from a balanced coupe to a heavy brawler, an open-wheel racer, scooters and motorbikes. Each
   has its own stats, hull, handling and roof gun.
 - **Combat racing:** Pulse machine gun (aim assist, heat), homing rockets, repair and nitro pickups, damage states,
   wrecks and respawns. Drifting and takedowns charge the nitro.
@@ -78,6 +78,7 @@ network diagnostics panel (ping, snapshot gaps, frame hitches, prediction correc
 | Suzuka Hills Circuit         | Day (golden hour) | 5.8 km figure-eight, 2 laps: real layout and elevation (17 to 60 m), a crossover bridge you drive under and over, autumn trees, an amusement-park wheel, S-Curves, Degner, Spoon and 130R, a five-light start                                                     |
 | Marina Bay Night Circuit     | Night (floodlit)  | 4.9 km street circuit, 2 laps, traced from the real 19-turn layout: two bridges over the bay, ~4,700 lit skyscrapers up to 305 m, an observation wheel, light-up garden trees, 359 floodlight masts, fireworks, no-fire zones                                     |
 | Albert Park Lake Circuit     | Day (midday)      | 5.3 km parkland circuit, 2 laps, traced from the real 14-turn layout round the lake: 12 grandstands, pit building and paddock, a lakeside festival and fan zone, eight overpasses, gravel traps, ~4,900 park trees, the city skyline across the lake, an air show |
+| Shanghai Jiading Circuit     | Day (spring haze) | 5.4 km circuit, 2 laps, traced from the real 16-turn layout: the Turn 1 spiral, a 1.2 km back straight, glass roof wings bridging the pit straight, canals, willows and apartment towers                                                                          |
 
 ## Run it locally
 
@@ -105,7 +106,7 @@ The browser tests run serially because software WebGL is slow.
 
 Dev URL parameters: `?quick=1` skips the menus and starts a race, `?mode=practice` starts solo with dummy targets,
 `?car=<id>` and `?track=<id>` pick the car and the map (`cat_lai`, `cong_hoa`, `xa_lo_ha_noi`, `pham_van_dong`,
-`monte_carlo`, `ardennes`, `suzuka_hills`). In dev builds `window.__voltline` exposes test helpers (fast-forward, teleport, autopilot).
+`monte_carlo`, `ardennes`, `suzuka_hills`, `marina_bay`, `albert_park`, `shanghai_jiading`). In dev builds `window.__voltline` exposes test helpers (fast-forward, teleport, autopilot).
 
 ## Online multiplayer
 

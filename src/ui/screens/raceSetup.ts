@@ -39,6 +39,7 @@ const MOBILE_NAMES: Record<string, string> = {
   suzuka_hills: 'Suzuka',
   marina_bay: 'Marina',
   albert_park: 'Albert',
+  shanghai_jiading: 'Shanghai',
 };
 
 /** In-game renders of each map (from the design canvas), shown on the track card. */
@@ -95,6 +96,11 @@ const NOTES: Record<string, { sub: string; note: string; feature: { v: string; l
     sub: 'Day · Albert Park, Melbourne',
     note: 'Day · 5.3 km parkland circuit round a lake · 12 grandstands, festival, city skyline, air show',
     feature: { v: '12', l: 'grandstands' },
+  },
+  shanghai_jiading: {
+    sub: 'Spring haze · Jiading, Shanghai',
+    note: 'Day · 5.4 km, 16 turns · Turn 1 spiral, 1.2 km back straight, roof wings over the pit straight, no-fire zones',
+    feature: { v: '1.2 km', l: 'back straight' },
   },
 };
 

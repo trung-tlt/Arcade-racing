@@ -204,6 +204,20 @@ Map 3: xalo_road_4lane (main carriageway, 15 m) · dusk_sky_gradient · xalo_dir
 | corner_sign_*.glb (8) | Turn 1, Turn 3, Turn 6, Lakeside, Turn 9, Turn 11, Turn 13, Pit Lane |
 Textures: `ap_*` (stand boards, corner signs, gate numbers, glass + suburb facades, gum / elm leaves, gum bark, palm trunk, grass, bluestone). Sounds: `sfx/albert/*.wav` (6).
 
+## Map 10 props — `models/props_shanghai/*.glb` (Shanghai Jiading Circuit, hazy spring afternoon, full venue)
+| file | notes |
+|---|---|
+| main_grandstand_a.glb | 330 m covered main grandstand with glass back, curved roof, letter boards |
+| wing_bridge.glb | 137 m × 31 m glass roof wing spanning the pit straight on two towers (two placed) |
+| leaf_stand_bay_19m / leaf_stand_bay_23m.glb | raked stand bay under a leaf-shaped roof on a mast (Turn 14 H + K) |
+| stand_b / c / d / e / t13 / t6 / hill.glb | 36 m stand modules with seat colour, name board (GRANDSTAND B… + Chinese text) |
+| team_pavilion_a…d.glb | round-roof glass paddock pavilions on decks (paddock lake) |
+| residential_tower_a…c / factory_shed(_b).glb | surroundings: 30-storey towers, light-industry sheds |
+| willow(_b) / plane_tree.glb | canal-side willows, plane trees |
+| plaza_sculpture.glb | twisting steel sculpture at the fan plaza |
+| corner_sign_*.glb (8) | Turn 1, Turn 3, Turn 6, Turn 11, Turn 13, Back Straight, Turn 14, Pit Lane |
+Textures: `sh_*` (stand boards, corner signs, glass, residential facade, willow leaves, grass, farmland, far skyline). Sounds: `sfx/shanghai/*.wav` (6).
+
 ## Sound — `sfx/*.wav` (44.1 kHz mono, normalized)
 engine_loop and skid_loop are seamless loops (engine playbackRate ≈ 0.6 + rpm × 1.4; use 1.4× pitch for
 the bike, 0.7× for the APC). One-shots: mg_shot, overheat, hit_metal, rocket_launch, explosion, nitro,

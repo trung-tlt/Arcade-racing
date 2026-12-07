@@ -4,16 +4,21 @@ import type { AudioBus } from './AudioBus';
 import { zoneLevel } from './ArdennesAudio';
 
 /**
- * Map 9's sound bed, driven by the track JSON's `audio` block: the parkland day loop everywhere, the festival stage near
- * the fan zones, the grandstand crowd near the stands, the air-show flypast as the planes pass overhead, the PA chime on
- * the grid and as the final lap starts, and a tram bell now and then from the nearest tram at the park edge.
+ * The sound bed of the park circuits (Maps 9 and 10), driven by the track JSON's `audio` block: the ambient day loop
+ * everywhere, the festival near the fan zones, the grandstand crowd near the stands, wind under the roof wings (Map 10),
+ * the PA chime on the grid and as the final lap starts, the air-show flypast and tram bell (Map 9) and a passing metro
+ * train on the north edge (Map 10). A map plays the ones its `audio` block lists.
  */
 interface AudioBlock {
   ambience?: { sfx: string; where?: string; volume: number }[];
   events?: { sfx: string; when?: string }[];
 }
 
-export const FESTIVAL_RADIUS_M = 120;
+export const FESTIVAL_RADIUS_M = 140;
+const WING_RADIUS_M = 45;
+const WING_FULL_M = 18;
+const METRO_EVERY_SEC = 90;
+const METRO_GAIN = 0.8;
 export const FESTIVAL_FULL_M = 40;
 export const CROWD_RADIUS_M = 90;
 export const CROWD_FULL_M = 30;
@@ -52,11 +57,15 @@ interface Loop {
   stop(): void;
 }
 
-export class AlbertAudio {
+export class ParkAudio {
   private readonly stands: { x: number; z: number }[];
   private readonly fanzone: { x: number; z: number }[];
   private readonly trams: { x: number; z: number }[];
-  private readonly loops: Record<'park' | 'festival' | 'crowd', Loop | null>;
+  private readonly wings: { x: number; z: number }[];
+  /** Where the metro passes: level with the middle of the venue, beyond its northern edge (world -z). */
+  private readonly metro: { x: number; z: number };
+  private metroIn = METRO_EVERY_SEC / 3;
+  private readonly loops: Record<'park' | 'festival' | 'crowd' | 'wing', Loop | null>;
   private readonly files = new Map<string, string>();
   private chimedGrid = false;
   private sinceFlypast = Infinity;
@@ -82,12 +91,24 @@ export class AlbertAudio {
     this.files.set('chime', find(/pa_chime/).sfx);
     this.files.set('flypast', find(/flypast/).sfx);
     this.files.set('bell', find(/tram_bell/).sfx);
-    this.loops = { park: mk(/park_day/), festival: mk(/festival/), crowd: mk(/grandstand/) };
+    this.files.set('metro', find(/metro_pass/).sfx);
+    this.loops = {
+      park: mk(/park_day|spring_haze/),
+      festival: mk(/festival/),
+      crowd: mk(/grandstand/),
+      wing: mk(/wing_canopy/),
+    };
     const pts = (g: string): { x: number; z: number }[] =>
       (placements.groups?.[g] ?? []).map((s) => ({ x: s.x, z: s.z }));
     this.stands = pts('stands');
     this.fanzone = pts('fanzone');
     this.trams = pts('trams');
+    this.wings = (placements.groups?.venue ?? []).filter((r) => /wing_bridge/.test(r.model ?? ''));
+    const lap = def.spline.points;
+    this.metro = {
+      x: lap.reduce((s, q) => s + q[0], 0) / lap.length,
+      z: Math.min(...lap.map((q) => q[2])) - 150,
+    };
     this.offs.push(
       events.on('lapComplete', (e) => {
         if (e.carId === 'player' && e.lap + 1 === this.def.laps) this.playFlat('chime', CHIME_GAIN);
@@ -125,6 +146,12 @@ export class AlbertAudio {
     this.loops.park?.setLevel(1, 0.5);
     this.loops.festival?.setLevel(zoneLevel(this.fanzone, s.x, s.z, FESTIVAL_RADIUS_M, FESTIVAL_FULL_M), 0.4);
     this.loops.crowd?.setLevel(zoneLevel(this.stands, s.x, s.z, CROWD_RADIUS_M, CROWD_FULL_M), 0.3);
+    this.loops.wing?.setLevel(zoneLevel(this.wings, s.x, s.z, WING_RADIUS_M, WING_FULL_M), 0.2);
+    this.metroIn -= dt;
+    if (this.metroIn <= 0) {
+      this.metroIn = METRO_EVERY_SEC;
+      this.playAt(this.files.get('metro'), METRO_GAIN, this.metro.x, s.y + 8, this.metro.z, 180);
+    }
     if (!this.chimedGrid) {
       this.chimedGrid = true;
       this.playFlat('chime', CHIME_GAIN);

@@ -194,7 +194,7 @@ export function marinaWindowFor(model: string): WindowCfg {
 
 /** Roadside kit and its half length (m) along its own Z axis. Gantries and bridges span the road on purpose. */
 const ROADSIDE: [RegExp, number][] = [
-  [/concrete_wall|catch_fence|tecpro/, 2],
+  [/concrete_wall|catch_fence|tecpro|tyre_wall/, 2],
   [/floodlight/, 0],
 ];
 

@@ -80,6 +80,7 @@ export function runoffAt(
   rates: Float32Array,
   lengthM: number,
   bigCornersT: readonly number[],
+  gravel: { gravelM: number; bigGravelM: number } = { gravelM: 14, bigGravelM: 26 },
 ): { outside: boolean; gravelToM: number } {
   const n = rates.length;
   const ahead = rates[(i + Math.round((25 / lengthM) * n)) % n];
@@ -92,7 +93,7 @@ export function runoffAt(
     const m = ds * lengthM;
     return m > -120 && m < 30;
   });
-  return { outside, gravelToM: big ? 26 : 14 };
+  return { outside, gravelToM: big ? gravel.bigGravelM : gravel.gravelM };
 }
 
 /** Whether lap fraction `t` is beside the pit lane (pit entry to pit exit, wrapping through the start line). */
