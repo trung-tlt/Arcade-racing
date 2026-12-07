@@ -525,7 +525,8 @@
 
 /* Race setup on a desktop or laptop: the picked map's render is the backdrop (as on the phone), the panels are compact
    glass, and the whole screen fits a laptop window without scrolling. */
-body:not(.is-touch) .mn-setup .bgshot {
+/* (also on phones: unstyled it sat in the flow and pushed the whole screen down by its height) */
+.mn-setup .bgshot {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -535,7 +536,7 @@ body:not(.is-touch) .mn-setup .bgshot {
   pointer-events: none;
   user-select: none;
 }
-body:not(.is-touch) .mn-setup::before {
+.mn-setup::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -543,6 +544,9 @@ body:not(.is-touch) .mn-setup::before {
   background:
     linear-gradient(180deg, rgba(14, 17, 22, 0.8) 0%, rgba(14, 17, 22, 0.25) 35%, rgba(14, 17, 22, 0.9) 100%),
     linear-gradient(90deg, rgba(14, 17, 22, 0.55), rgba(14, 17, 22, 0.1) 50%, rgba(14, 17, 22, 0.55));
+}
+body.is-touch .mn-setup .mn-page {
+  position: relative;
 }
 body:not(.is-touch) .mn-setup .mn-page {
   position: relative;

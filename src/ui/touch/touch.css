@@ -522,6 +522,25 @@ body.is-touch .mn-title .item {
   padding: 8px 16px;
   font-size: 17px;
 }
+/* short phone screens (landscape Safari / Chrome with their bars, 340-412 px): the four secondary items go two by two */
+@media (max-height: 420px) {
+  body.is-touch .mn-title nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  body.is-touch .mn-title .item.primary {
+    grid-column: 1 / -1;
+  }
+  body.is-touch .mn-title .item {
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 16px;
+  }
+  body.is-touch .mn-title .item:not(.primary) small {
+    display: none;
+  }
+}
 body.is-touch .mn-title .item.primary {
   min-height: 60px;
   padding: 10px 16px;
@@ -687,6 +706,40 @@ body.is-touch .mn-setup [data-group='track'] .pill {
 }
 body.is-touch .mn-setup [data-group='track'] .pill[data-short]::after {
   font-size: 13px;
+}
+/* short phone screens: laps and difficulty put their label beside the pills so all three rows clear START RACE */
+@media (max-height: 420px) {
+  body.is-touch .mn-setup .opts {
+    gap: 6px;
+  }
+  body.is-touch .mn-setup .row {
+    padding: 6px 10px;
+  }
+  body.is-touch .mn-setup .row:not([data-row='track']) {
+    flex-direction: row;
+    align-items: center;
+  }
+  body.is-touch .mn-setup .row:not([data-row='track']) .rowhead {
+    flex: 0 0 84px;
+  }
+  body.is-touch .mn-setup .row:not([data-row='track']) .mn-eyebrow {
+    letter-spacing: 1px;
+    font-size: 11px;
+  }
+  body.is-touch .mn-setup .row:not([data-row='track']) .pills {
+    flex: 1;
+  }
+  body.is-touch .mn-setup .pill {
+    min-height: 40px;
+  }
+  /* the facts line sits under the preview, behind START RACE on a short screen */
+  body.is-touch .mn-setup .facts {
+    display: none;
+  }
+  body.is-touch .mn-setup [data-group='track'] .pill[data-short]::after {
+    font-size: 12px;
+    letter-spacing: -0.2px;
+  }
 }
 body.is-touch .mn-foot {
   gap: 10px;
@@ -904,6 +957,10 @@ body.is-touch .st-bar {
 }
 body.is-touch .st-bar i {
   border-radius: 9px;
+}
+body.is-touch .st-pill {
+  flex: 0 0 auto;
+  padding: 10px 16px;
 }
 body.is-touch .st-pill,
 body.is-touch .st-toggle,

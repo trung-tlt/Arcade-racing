@@ -37,8 +37,8 @@ const MOBILE_NAMES: Record<string, string> = {
   monte_carlo: 'Monaco',
   ardennes: 'Ardennes',
   suzuka_hills: 'Suzuka',
-  marina_bay: 'Marina Bay',
-  albert_park: 'Albert Park',
+  marina_bay: 'Marina',
+  albert_park: 'Albert',
 };
 
 /** In-game renders of each map (from the design canvas), shown on the track card. */
