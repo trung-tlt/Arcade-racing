@@ -261,7 +261,9 @@ export class RaceSim {
         cars: () => this.cars,
         respawnPoseFor: (car) => {
           const e = this.byId.get(car.id) as SimEntry;
-          return respawnPose(path, e.race.respawnT, e.lane);
+          // Progress goes with the car: the windowed search cannot follow a jump this long.
+          e.t = e.race.respawnT;
+          return respawnPose(path, e.t, e.lane);
         },
         pickupDefs,
         pickupPositions: pickupPos,
@@ -465,7 +467,10 @@ export class RaceSim {
     for (const e of this.entries) {
       if (e.resetRequested) {
         e.resetRequested = false;
-        if (!e.car.hull.wrecked && e.race.phase !== 'finished') e.car.respawn(respawnPose(path, e.race.respawnT, 0));
+        if (!e.car.hull.wrecked && e.race.phase !== 'finished') {
+          e.t = e.race.respawnT;
+          e.car.respawn(respawnPose(path, e.t, 0));
+        }
       }
     }
     if (this.weather) for (const e of this.entries) this.weather.stepCar(e.id, e.car.physics, STEP);

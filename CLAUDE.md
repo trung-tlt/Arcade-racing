@@ -77,7 +77,7 @@ tests/           *.test.ts, smoke.spec.ts
 - Track = closed Catmull-Rom spline from `data/tracks/cat_lai.json`. Every along-track position is
   `t ∈ [0,1)` from the start line. Race position = `lap + t`; resolve ties by distance to the next checkpoint.
 - A lap counts only if all 8 checkpoints were passed in order. Respawn puts the car on the spline
-  at the last checkpoint, facing the tangent.
+  at the last checkpoint, facing the tangent, and must set the car's `t` too (the windowed projection cannot follow the jump).
 
 ## Vehicle rig (from the .glb files — don't rename)
 
@@ -107,6 +107,7 @@ Emissive materials to drive at runtime: `Light_Tail` (brake), `Underglow` (playe
 - Damage: hull HP per car. Below 60% → smoke, below 30% → sparks and fire, at 0 → wreck. A wreck
   explodes, respawns after 2 s with 2 s of invulnerability, and gives the attacker +250 score and +1 nitro bar.
 - Guns are disabled while airborne (bridge jump).
+- A player facing back down the lap sees WRONG WAY (`race/WrongWay.ts`, numbers in `race.json → wrongWay`), in every HUD mode.
 - AI follows the spline with lookahead steering and per-car lane offsets, plus mild rubber-banding.
   It fires when a target is inside its cone and grabs pickups near its line. Target: on default
   difficulty the AI wins about 50% of races.
@@ -213,7 +214,7 @@ All bindings go through one action map in `Input.ts`.
 - **Ground and bay:** flat at y = 4 m with the OSM `waterUnion` polygons cut out of it, granite quay walls down to the water at 1.2 m; the water is `Water.js` (512 px reflections) on High and a dark glossy plane on Medium / Low (the planar reflection re-renders the whole city). OSM streets, lawns and ground are merged per 900 m cell.
 - **Skyline:** every OSM footprint is extruded to its real height (`planTowers`: skips outlines that contain `building:part` parts, anything under a landmark model (`buildings.exclusion`) and tiny sheds), four lit window facades (map = emissiveMap), heritage buildings in plain cream, dark roof caps, red aircraft lights on towers over 120 m and LED crowns on a third of them. Merged per 450 m cell and facade; blocks under 70 m are only drawn within 1.3 km. The camera far plane is 5.2 km (the other maps use 1.5 km) so the skyline across the bay is visible.
 - **Night lighting:** the 359 floodlight masts are not 359 lights. A 2048 px top-down light map (white pools under every mast, amber pools along the OSM streets) is added to the emissive term of every lit material (`floodify`, patched with `onBeforeCompile`, one fixed shader per gain), plus real `SpotLight`s (0 / 4 / 8 on Low / Medium / High, no shadows, fixed count so shaders never recompile) on the masts nearest the camera. Materials created after the first frame (rockets, pickups) are not patched.
-- **Props:** windowed per model like Suzuka (`marinaWindowFor`: walls 230 m, fences 200 m, floodlights 380 m, landmarks within 4 km in the view wedge), the start gantry is the shared `StartGantry`. Light-show beams from the three-tower hotel (not on Low).
+- **Props:** windowed per model like Suzuka (`marinaWindowFor`: walls 230 m, fences 200 m, floodlights 380 m, landmarks within 4 km in the view wedge), the start gantry is the shared `StartGantry`. The placements run walls past the apex of tight corners and across the road, so `clearOfRoad` leaves out any wall, fence, Tecpro or mast that reaches onto the carriageway. Light-show beams from the three-tower hotel (not on Low).
 - **Colliders:** none beyond the generic road, ground and walls (`data/colliders/marina_bay.json` is the baked track; re-bake with `BASE_URL=... node scripts/bake-colliders.mjs marina_bay` after changing wall or road data).
 - **Sounds:** city-night loop, night crowd near stands, water on both bridges and the bay straight, a thump at each bridge end, fireworks at the start and the flag, PA chime on the grid and the final lap.
 - **Names:** "Marina Bay Night Circuit" uses only the real place name; corners are named after the real roads; landmark models are original stylised designs. OpenStreetMap (ODbL) is credited on the title and settings screens and in NOTICE.md.

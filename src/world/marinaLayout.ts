@@ -4,7 +4,7 @@
  * per-model drawing windows. OSM points are `[x, n]` (n = north); the world's z is `-n`.
  */
 import { hash2 } from './ardennesLayout';
-import type { WindowCfg } from './suzukaLayout';
+import type { Item, WindowCfg } from './suzukaLayout';
 
 export const GROUND_Y = 4;
 export const WATER_Y = 1.2;
@@ -190,4 +190,39 @@ const LANDMARK: WindowCfg = { radiusM: 4000, cap: 8, wedge: true, keepNear: 1, k
 
 export function marinaWindowFor(model: string): WindowCfg {
   return WINDOWS.find(([re]) => re.test(model))?.[1] ?? LANDMARK;
+}
+
+/** Roadside kit and its half length (m) along its own Z axis. Gantries and bridges span the road on purpose. */
+const ROADSIDE: [RegExp, number][] = [
+  [/concrete_wall|catch_fence|tecpro/, 2],
+  [/floodlight/, 0],
+];
+
+/**
+ * The placements run each straight's walls on past the apex of a tight corner, across the road the lap turns into.
+ * Props have no colliders, so they looked like a blocked road: anything reaching onto the carriageway of any stretch
+ * of the lap is left out.
+ */
+export function clearOfRoad(
+  model: string,
+  items: readonly Item[],
+  road: { count: number; px: ArrayLike<number>; pz: ArrayLike<number> },
+  halfWidthAt: (t: number) => number,
+): Item[] {
+  const half = ROADSIDE.find(([re]) => re.test(model))?.[1];
+  if (half === undefined) return [...items];
+  const onRoad = (x: number, z: number): boolean => {
+    for (let i = 0; i < road.count; i++) {
+      const dx = x - road.px[i];
+      const dz = z - road.pz[i];
+      const w = halfWidthAt(i / road.count);
+      if (dx * dx + dz * dz < w * w) return true;
+    }
+    return false;
+  };
+  return items.filter((it) => {
+    const ax = Math.sin(it.yaw) * half * it.scale;
+    const az = Math.cos(it.yaw) * half * it.scale;
+    return ![-1, 0, 1].some((k) => onRoad(it.x + ax * k, it.z + az * k));
+  });
 }

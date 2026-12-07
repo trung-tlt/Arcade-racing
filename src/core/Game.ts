@@ -11,6 +11,7 @@ import { AIDriver, type OtherCar } from '../ai/AIDriver';
 import { RacingLine } from '../ai/RacingLine';
 import { type Rival, applyTrackRoster, rollRoster } from '../ai/Roster';
 import { noFireZoneAt } from '../race/NoFire';
+import { WrongWayWatch } from '../race/WrongWay';
 import { StartLights } from '../race/StartLights';
 import { CombatSystem } from '../combat/CombatSystem';
 import { expandPickups } from '../combat/Pickups';
@@ -202,6 +203,7 @@ export class Game {
   private combat!: CombatSystem;
   private readonly combatHud: CombatHud;
   private banner = { text: '', left: 0 };
+  private readonly wrongWay = new WrongWayWatch(RACE.wrongWay);
   private feed: { text: string; left: number }[] = [];
   private path!: TrackPath;
   private track!: Track;
@@ -716,6 +718,8 @@ export class Game {
       respawnPoseFor: (c) => {
         const r = this.races.get(c.id);
         if (c.kind === 'dummy' || !r) return this.spawnPoses.get(c.id) as { x: number; z: number; yaw: number };
+        // Progress goes with the car: the windowed search cannot follow a jump this long.
+        this.carTs.set(c.id, r.respawnT);
         return respawnPose(this.path, r.respawnT, this.lanes.get(c.id) ?? 0);
       },
       pickupDefs,
@@ -725,7 +729,9 @@ export class Game {
     if (this.online) {
       this.online.session.onEvents = (ev) => this.handleNetEvents(ev);
       // A wreck respawn or reset on the server: bring our frozen car back before its state is adopted.
-      this.online.session.onOwnTeleport = () => {
+      this.online.session.onOwnTeleport = (c) => {
+        // Search the whole lap: the server may have moved us further than the windowed search reaches.
+        this.carTs.set('player', this.path.project(c.p[0], c.p[2]));
         this.car.unfreeze();
         this.wasWrecked.delete('player');
         this.chase.snap();
@@ -1034,6 +1040,7 @@ export class Game {
       return;
     }
     if (this.car.hull.wrecked || this.race.phase === 'finished') return;
+    this.carTs.set('player', this.race.respawnT);
     this.car.respawn(respawnPose(this.path, this.race.respawnT, 0));
     this.chase.snap();
   }
@@ -2165,6 +2172,13 @@ export class Game {
     }
   }
 
+  /** The player's heading against the road's direction where it is: 1 along the lap, -1 straight back. */
+  private headingAlongRoad(): number {
+    const road = this.path.tangentAt(this.carTs.get('player') ?? 0);
+    const yaw = this.car.physics.yaw;
+    return (Math.sin(yaw) * road.x + Math.cos(yaw) * road.z) / (Math.hypot(road.x, road.z) || 1);
+  }
+
   /** No-fire zones from the track JSON: the trigger does nothing for any car inside one. */
   private updateWeaponLocks(): void {
     const zones = this.trackDef.noFireZones;
@@ -2459,6 +2473,11 @@ export class Game {
       banner: this.banner.left > 0 ? this.banner.text : '',
       noFire: noFireZoneAt(this.trackDef.noFireZones, this.carTs.get('player') ?? 0)?.name ?? '',
       feed: this.feed.map((f) => f.text),
+      wrongWay: this.wrongWay.update(
+        this.paused ? 0 : dt,
+        this.headingAlongRoad(),
+        this.race.phase === 'racing' && !this.car.hull.wrecked,
+      ),
     });
     this.minimap.update(
       this.cars.map((c) => ({

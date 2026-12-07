@@ -29,6 +29,7 @@
     "sunkRayAboveM": 2.5,
     "sunkSlowBelowMps": 10
   },
+  "wrongWay": { "againstDot": -0.35, "clearDot": 0.2, "holdSec": 1 },
   "ai": {
     "rubberBandScaleLaps": 0.04,
     "playerGridSlot": 5,

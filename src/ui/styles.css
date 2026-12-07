@@ -372,6 +372,33 @@ body {
   letter-spacing: 1px;
   color: #b4bdcb;
 }
+.cb-wrong {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  padding: 10px 28px;
+  border-radius: 8px;
+  background: var(--enemy, #ff3d6e);
+  color: var(--night);
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 40px;
+  letter-spacing: 4px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cb-wrong[hidden] {
+  display: none;
+}
+.cb-wrong small {
+  display: block;
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
 .cb-feed {
   font-size: 12px;
   text-align: center;

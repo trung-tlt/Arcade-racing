@@ -2,7 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import type { Assets } from '../core/Assets';
-import type { TrackDef } from '../core/Data';
+import { roadWidthAt, type TrackDef } from '../core/Data';
 import { CellBins, circuitKerbs, circuitPaint, nearTrackTest, polyArea, waterNormals } from './circuitKit';
 import { InstancePool } from './instancing';
 import { StartGantry } from './MonteCarlo';
@@ -12,6 +12,7 @@ import {
   GROUND_Y,
   WATER_Y,
   aviationPoints,
+  clearOfRoad,
   floodBounds,
   marinaWindowFor,
   planTowers,
@@ -805,7 +806,8 @@ export class MarinaBay {
       (t) => frameAt(this.path, (((t - this.shift) % 1) + 1) % 1).y,
     );
     byModel.delete(GANTRY);
-    for (const [model, items] of byModel) {
+    for (const [model, placed] of byModel) {
+      const items = clearOfRoad(model, placed, this.path, (t) => roadWidthAt(this.def, t) / 2);
       const base = marinaWindowFor(model);
       const cfg: WindowCfg = { ...base, cap: Math.min(items.length, base.cap) };
       const pool = new InstancePool(this.group, this.assets, model, cfg.cap, false);

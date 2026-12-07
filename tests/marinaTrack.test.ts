@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_TRACKS, MARINA, getTrack, nightLighting, roadWidthAt } from '../src/core/Data';
+import { ALL_TRACKS, MARINA, RACE, getTrack, nightLighting, roadWidthAt } from '../src/core/Data';
+import { relaxTightBends } from '../src/world/relaxBends';
+import { planPlacements, type SuzukaPlacements } from '../src/world/suzukaLayout';
+import { TrackPath } from '../src/world/TrackPath';
 import {
   aviationPoints,
+  clearOfRoad,
   floodBounds,
   marinaWindowFor,
   planTowers,
@@ -106,6 +110,35 @@ describe('Marina Bay placements', () => {
       expect(w.radiusM).toBeGreaterThan(0);
       expect(w.cap).toBeGreaterThan(0);
     }
+  });
+
+  it('leaves no wall, fence or mast standing on the road, and keeps nearly all of them', () => {
+    const path = new TrackPath(
+      relaxTightBends(MARINA.spline.points, RACE.track.minTurnRadiusM),
+      RACE.track.sampleSpacingM,
+      RACE.track.projectWindowSamples,
+    );
+    const halfAt = (t: number): number => roadWidthAt(MARINA, t) / 2;
+    const byModel = planPlacements(
+      placements as unknown as SuzukaPlacements,
+      () => 4,
+      () => 4,
+    );
+    let before = 0;
+    let after = 0;
+    for (const [model, items] of byModel) {
+      if (!/concrete_wall|catch_fence|tecpro|floodlight/.test(model)) continue;
+      const kept = clearOfRoad(model, items, path, halfAt);
+      before += items.length;
+      after += kept.length;
+      for (const it of kept) {
+        const t = path.project(it.x, it.z);
+        const p = path.pointAt(t);
+        expect(Math.hypot(it.x - p.x, it.z - p.z)).toBeGreaterThan(halfAt(t) - 0.1);
+      }
+    }
+    expect(before - after).toBeGreaterThan(20);
+    expect(after).toBeGreaterThan(before * 0.97);
   });
 
   it('floodBounds covers the whole spline with a margin', () => {

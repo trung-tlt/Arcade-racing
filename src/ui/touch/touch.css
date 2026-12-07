@@ -396,6 +396,14 @@ body.is-touch .cb-banner {
   font-size: 13px;
   padding: 4px 12px;
 }
+body.is-touch .cb-wrong {
+  top: 41%;
+  font-size: 24px;
+  padding: 6px 16px;
+}
+body.is-touch .cb-wrong small {
+  font-size: 11px;
+}
 body.is-touch .cb-wreck-title {
   font-size: 48px;
 }

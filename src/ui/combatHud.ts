@@ -11,6 +11,8 @@ export interface CombatHudState {
   banner: string;
   /** Name of the no-fire zone the player is in ('' = weapons free). */
   noFire: string;
+  /** The player is facing back down the lap. */
+  wrongWay: boolean;
   feed: readonly string[];
 }
 
@@ -18,7 +20,7 @@ export interface CombatHudState {
 export class CombatHud {
   private readonly el = document.createElement('div');
   private readonly q: Record<
-    'hull' | 'hullTxt' | 'heat' | 'heatLbl' | 'rockets' | 'banner' | 'feed' | 'wreck' | 'lock',
+    'hull' | 'hullTxt' | 'heat' | 'heatLbl' | 'rockets' | 'banner' | 'feed' | 'wreck' | 'lock' | 'wrong',
     HTMLElement
   >;
   private last: Record<string, string> = {};
@@ -34,6 +36,7 @@ export class CombatHud {
       </div>
       <div class="cb-top"><div class="cb-banner" hidden></div><div class="cb-feed"></div></div>
       <div class="cb-lock" hidden></div>
+      <div class="cb-wrong" role="alert" hidden>WRONG WAY<small></small></div>
       <div class="cb-wreck" hidden></div>`;
     root.appendChild(this.el);
     const g = (s: string): HTMLElement => this.el.querySelector(s) as HTMLElement;
@@ -47,6 +50,7 @@ export class CombatHud {
       feed: g('.cb-feed'),
       wreck: g('.cb-wreck'),
       lock: g('.cb-lock'),
+      wrong: g('.cb-wrong'),
     };
   }
 
@@ -86,6 +90,12 @@ export class CombatHud {
         s.noFire === ''
           ? ''
           : `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7zm2 0h6V8a3 3 0 0 0-6 0v3z" fill="currentColor"/></svg><span>NO-FIRE ZONE<small>${s.noFire}</small></span>`;
+    });
+    this.set('wrong', String(s.wrongWay), () => {
+      this.q.wrong.hidden = !s.wrongWay;
+      (this.q.wrong.lastElementChild as HTMLElement).textContent = document.body.classList.contains('is-touch')
+        ? 'Turn around, or tap ↺ to reset'
+        : 'Turn around, or press R / Y to reset';
     });
     this.set('feed', s.feed.join('|'), () => {
       this.q.feed.innerHTML = s.feed.map((f) => `<div>${f}</div>`).join('');
