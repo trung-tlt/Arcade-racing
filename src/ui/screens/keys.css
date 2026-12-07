@@ -75,6 +75,15 @@
 .mn-keybar .kb-pad {
   font-size: 12px;
 }
+/* Narrow laptop windows (about 1100 px and under): one row of key hints, the gamepad note goes. */
+@media (max-width: 1100px) {
+  .mn-keybar .kb-pad {
+    display: none;
+  }
+  .mn-keybar .kb-keys {
+    gap: 6px 14px;
+  }
+}
 /* Whatever is selected always has a visible ring. */
 .mn button:focus-visible,
 .mn a:focus-visible,

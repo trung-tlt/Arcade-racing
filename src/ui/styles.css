@@ -134,6 +134,13 @@ body {
   line-height: 1.6;
   color: rgba(255, 255, 255, 0.55);
 }
+/* Narrow windows: the hint stays between the hull panel and the speedometer (350 px each side) and wraps. */
+@media (max-width: 1150px) {
+  .hud-hint {
+    width: calc(100vw - 740px);
+    min-width: 260px;
+  }
+}
 .hud-hint b {
   color: var(--neon);
   font-weight: 600;

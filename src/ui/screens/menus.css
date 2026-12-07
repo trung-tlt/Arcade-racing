@@ -786,6 +786,22 @@ body:not(.is-touch) .mn-setup .slot {
   font-size: 12px;
   margin: 0 4px;
 }
+/* Laptop heights (up to 800 px): tighter rows so the whole key table fits without scrolling the title away. */
+@media (max-height: 800px) {
+  .mn-controls .mn-page {
+    gap: 10px;
+  }
+  .mn-controls th {
+    padding: 8px 12px;
+  }
+  .mn-controls td {
+    padding: 5px 12px;
+  }
+  .mn-controls kbd,
+  .mn-controls .pad {
+    padding: 2px 8px;
+  }
+}
 @media (max-width: 1100px) {
   .mn-controls .ctl-grid {
     grid-template-columns: minmax(0, 1fr);
