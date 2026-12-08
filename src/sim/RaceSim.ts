@@ -21,7 +21,7 @@ import { HitRules } from './HitRules';
 import { PoseHistory, nlerpQuat, type Quat } from './lagcomp';
 import { pickupPositions } from './pickupPositions';
 import { PvdTrafficSim } from './PvdTrafficSim';
-import { DeepWatch, depthUnderRoad, hasFallen, StuckWatch, upY } from './Recovery';
+import { DeepWatch, depthUnderRoad, hasFallen, StuckWatch, underRoadDepth, upY } from './Recovery';
 import { buildTrackColliders, computeTrackShape } from './TrackColliders';
 import { WeatherSim } from './WeatherSim';
 import { XaLoTrafficSim } from './XaLoTrafficSim';
@@ -101,6 +101,8 @@ export interface SimEntry {
   lane: number;
   readonly stuck: StuckWatch;
   readonly deep: DeepWatch;
+  /** Fires the immediate rescue of a car that went under the road. */
+  readonly under: DeepWatch;
   /** Latest controls received for a human car. */
   input: CarControls;
   resetRequested: boolean;
@@ -139,6 +141,16 @@ export class RaceSim {
     z: number;
     depthM: number;
     belowPathM: number;
+    t: number;
+    speedMps: number;
+  }[] = [];
+  /** Cars the sim put back on the road by itself, drained by the server into its log. */
+  readonly recoverLog: {
+    id: string;
+    why: 'fall' | 'under_road';
+    x: number;
+    y: number;
+    z: number;
     t: number;
     speedMps: number;
   }[] = [];
@@ -213,6 +225,7 @@ export class RaceSim {
         t: 0,
         recoveries: 0,
         deep: new DeepWatch(),
+        under: new DeepWatch(),
         driver: null,
         others: [],
         lane,
@@ -487,23 +500,32 @@ export class RaceSim {
     for (const e of this.entries) {
       if (e.kind === 'ai' || e.race.phase === 'finished' || e.car.hull.wrecked) continue;
       const p = e.car.physics.curr.p;
-      const fell = hasFallen(
-        {
-          hasElevation: def.hasElevation,
-          groundY: def.groundY ?? 0,
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          speedMps: e.car.physics.speedMps,
-          roadY: path.pointAt(e.t).y,
-        },
-        world,
-        RAPIER,
-        this.sunkRay,
-      );
-      if (fell) {
+      const at = {
+        hasElevation: def.hasElevation,
+        groundY: def.groundY ?? 0,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        speedMps: e.car.physics.speedMps,
+        roadY: path.pointAt(e.t).y,
+      };
+      const under = e.under.update(STEP, underRoadDepth(at, world, RAPIER, this.sunkRay), RACE.fall.underRoadHoldSec);
+      const fell = hasFallen(at, world, RAPIER, this.sunkRay);
+      if (fell || under) {
+        if (this.recoverLog.length < 200) {
+          this.recoverLog.push({
+            id: e.id,
+            why: under ? 'under_road' : 'fall',
+            x: +p.x.toFixed(1),
+            y: +p.y.toFixed(2),
+            z: +p.z.toFixed(1),
+            t: +e.t.toFixed(4),
+            speedMps: +at.speedMps.toFixed(1),
+          });
+        }
         e.car.respawn(respawnPose(path, e.t, 0));
         e.recoveries++;
+        continue;
       }
       // Logged, not acted on: every 6th tick, a car that stays deep under the road surface (any speed) is reported.
       if (def.hasElevation && this.tick % DEEP_CHECK_TICKS === 0) {

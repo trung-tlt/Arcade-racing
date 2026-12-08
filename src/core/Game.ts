@@ -37,6 +37,7 @@ import {
   FLAG_AIRBORNE,
   FLAG_BRAKING,
   FLAG_DRIFTING,
+  FLAG_FINISHED,
   FLAG_GUN_LOCKED,
   FLAG_INVULNERABLE,
   FLAG_NITRO,
@@ -48,7 +49,7 @@ import {
   type PoseFrame,
 } from '../shared/protocol';
 import { rotateBy } from '../sim/lagcomp';
-import { DeepWatch, depthUnderRoad, StuckWatch, upY } from '../sim/Recovery';
+import { DeepWatch, depthUnderRoad, StuckWatch, underRoadDepth, upY } from '../sim/Recovery';
 import { gridPose, respawnPose } from '../race/Respawn';
 import { RaceHud } from '../ui/raceHud';
 import { CongHoaDressing } from '../world/CongHoaDressing';
@@ -278,6 +279,8 @@ export class Game {
   /** What the server is told about this client's last few seconds (see `ClientStats`). */
   private statWin = { sec: 0, frames: 0, hitches: 0, logIdx: 0, holds: 0, catchUps: 0, deep: 0 };
   private readonly deepWatch = new DeepWatch();
+  /** Offline: fires the immediate rescue of the player's car from under the road (online the server does it). */
+  private readonly underWatch = new DeepWatch();
   private readonly tagSeen = new Map<string, { at: number; occluded: boolean }>();
   private drawCalls = 0;
   private triangles = 0;
@@ -1149,7 +1152,17 @@ export class Game {
     this.lastControls.throttle = c.throttle;
     this.lastControls.brake = c.brake;
     this.lastSteer = c.steer;
-    return this.race.controlsLocked || this.menuOpen ? IDLE_CONTROLS : c;
+    if (this.race.controlsLocked) return IDLE_CONTROLS;
+    // Online the server coasts a finished car to a stop whatever the keys say: predict the same.
+    if (this.online && this.onlineFinished()) return { ...IDLE_CONTROLS, brake: RACE.ai.finishedCoastBrake };
+    return this.menuOpen ? IDLE_CONTROLS : c;
+  }
+
+  /** Our car has taken the flag, by our own count or by the server's. */
+  private onlineFinished(): boolean {
+    if (this.race.phase === 'finished') return true;
+    const own = this.online?.session.snap?.cars.find((c) => c.id === this.online?.selfId);
+    return !!own && (own.fl & FLAG_FINISHED) !== 0;
   }
 
   private gridSlotOf(id: string): number {
@@ -1414,7 +1427,7 @@ export class Game {
    * sheet below. Rivals keep the stuck-recovery below: respawning them here put them back at the underpass mouth and
    * they fell again.
    */
-  private recoverFallen(): void {
+  private recoverFallen(dt: number): void {
     const def = this.trackDef;
     const c = this.car;
     if (!def.hasElevation || c.hull.wrecked || this.race.phase === 'finished') return;
@@ -1426,6 +1439,26 @@ export class Game {
       return;
     }
     const t = this.carTs.get(c.id) ?? 0;
+    const depth = underRoadDepth(
+      {
+        hasElevation: def.hasElevation,
+        groundY: def.groundY,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        speedMps: c.physics.speedMps,
+        roadY: this.path.pointAt(t).y,
+      },
+      this.world,
+      RAPIER,
+      this.sunkRay,
+    );
+    if (this.underWatch.update(dt, depth, RACE.fall.underRoadHoldSec)) {
+      if (this.devStats && this.fallLog.length < 40)
+        this.fallLog.push(`under @${p.x.toFixed(0)},${p.y.toFixed(1)},${p.z.toFixed(0)}`);
+      c.respawn(respawnPose(this.path, t, 0));
+      return;
+    }
     // Off a raised road (Map 5's Casino climb is 40 m up) the ground is far below it: back onto the track.
     if (def.groundY > -1 && p.y < this.path.pointAt(t).y - RACE.fall.belowRoadM) {
       if (this.devStats && this.fallLog.length < 40)
@@ -2065,7 +2098,7 @@ export class Game {
     this.combat.update(dt);
     if (this.devStats) this.collectDevStats(dt);
     if (!this.online) {
-      this.recoverFallen();
+      this.recoverFallen(dt);
       this.recoverStuckAi(dt);
     } else if (this.trackDef.hasElevation && this.localTick % 6 === 0) {
       // Online the server owns recoveries; this only counts the episodes where the predicted car sits inside the road.

@@ -73,6 +73,29 @@ export function hasFallen(f: FallInput, world: RAPIER.World, R: typeof RAPIER, r
   return !!hit && ray.origin.y - hit.timeOfImpact > f.y + RACE.fall.sunkBelowRoadM;
 }
 
+/**
+ * How far under the road a car has gone, for the immediate rescue (any speed): null unless the car is `underRoadM` below
+ * the road height at its place along the track. The ray starts above the road, so it finds the top sheet however deep the
+ * car is. Both tests must agree: on a lower leg (underpass) the path height is that leg's, so nothing is reported.
+ */
+export function underRoadDepth(f: FallInput, world: RAPIER.World, R: typeof RAPIER, ray: RAPIER.Ray): number | null {
+  if (!f.hasElevation || f.y > f.roadY - RACE.fall.underRoadM) return null;
+  ray.origin.x = f.x;
+  ray.origin.y = f.roadY + RACE.fall.underRoadM;
+  ray.origin.z = f.z;
+  const hit = world.castRay(
+    ray,
+    ray.origin.y - f.y,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (col) => col.parent()?.bodyType() === R.RigidBodyType.Fixed,
+  );
+  return hit ? ray.origin.y - hit.timeOfImpact - f.y : null;
+}
+
 /** A car this far under the road surface (m) counts as inside the road: a car resting on the road sits ~0.1 m under the first surface hit. */
 export const DEEP_UNDER_ROAD_M = 0.9;
 

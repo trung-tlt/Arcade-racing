@@ -147,6 +147,17 @@ describe('TouchInput', () => {
     expect(a.fire).toBe(false);
     expect(a.nitro).toBe(false);
   });
+
+  it('releaseFingers drops a button and wheel whose release was lost', () => {
+    const t = make();
+    t.press(1, 'brake');
+    t.press(2, 'right');
+    t.releaseFingers();
+    const a = t.read();
+    expect(a.brake).toBe(0);
+    expect(a.throttle).toBe(1);
+    expect(a.steer).toBe(0);
+  });
 });
 
 describe('detectTouch', () => {

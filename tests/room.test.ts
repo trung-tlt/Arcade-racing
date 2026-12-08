@@ -360,3 +360,22 @@ describe('combat state reaches the clients', () => {
     room.dispose();
   }, 120_000);
 });
+
+describe('Room drive log', () => {
+  it('records what a player presses, their resets, and writes out the rest when they leave', () => {
+    const room = mkRoom();
+    const a = seat(room);
+    send(room, a, { t: 'start' });
+    send(room, a, { t: 'ready', ready: true });
+    for (let i = 0; i < 60 * 7; i++) room.tick();
+    send(room, a, { t: 'reset' });
+    room.leave(a.player as Player);
+    const notes = room.drainNotes();
+    const drive = notes.filter((n) => n.event === 'drive');
+    expect(drive.length).toBeGreaterThan(1);
+    const rows = drive.flatMap((n) => n.fields.rows as number[][]);
+    expect(rows.length).toBeGreaterThanOrEqual(27);
+    expect(rows[0]).toHaveLength(String(drive[0].fields.columns).split(',').length);
+    expect(notes.some((n) => n.event === 'reset_request')).toBe(true);
+  });
+});

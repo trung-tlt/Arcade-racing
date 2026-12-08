@@ -185,10 +185,15 @@ export class TouchInput {
     this.edges.clear();
   }
 
-  releaseAll(): void {
+  /** No finger is on the screen: whatever still reads as held lost its release event. Tilt steering carries on. */
+  releaseFingers(): void {
     this.held.clear();
     this.wheelId = null;
     this.wheelValue = 0;
+  }
+
+  releaseAll(): void {
+    this.releaseFingers();
     this.tiltSmooth = 0;
     this.tiltTarget = 0;
   }

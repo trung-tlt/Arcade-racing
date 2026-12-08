@@ -111,6 +111,10 @@ export interface Player {
 /** A race sample is logged this often (ticks). */
 const SAMPLE_EVERY_TICKS = SIM_HZ * 10;
 const MAX_DROPPED_INPUTS = 600;
+/** The drive log: one row per player every quarter second, written as one line per 5 s. */
+const DRIVE_SAMPLE_TICKS = SIM_HZ / 4;
+const DRIVE_BATCH = 20;
+const DRIVE_COLUMNS = 'tick,throttle,brake,steer,buttons,x,y,z,yawDeg,speedMps,flags';
 /** Control messages (ready, car, settings, rematch, ping, start, reset): a human taps a few per second at most. */
 const CONTROL_BURST = 30;
 const CONTROL_PER_SEC = 10;
@@ -195,6 +199,7 @@ export class Room {
   private readonly slotOf = new Map<string, SlotSpec>();
   private readonly names = new Map<string, string>();
   private readonly resets = new Map<string, number>();
+  private readonly drive = new Map<string, number[][]>();
   /** Events since the last snapshot, sent with the next one. */
   private pending: NetEvent[] = [];
   private readonly combatOff: boolean;
@@ -368,6 +373,7 @@ export class Room {
   }
 
   leave(player: Player): void {
+    this.flushDrive(player.id);
     if (!this.players.has(player.id)) return;
     player.connected = false;
     player.awayUntil = null;
@@ -461,6 +467,7 @@ export class Room {
         }
         return null;
       case 'reset':
+        this.noteReset(player);
         this.sim?.requestReset(player.id);
         return null;
       case 'ping':
@@ -597,6 +604,9 @@ export class Room {
     }
     this.consumeInputs(sim);
     sim.step();
+    if (sim.tick % DRIVE_SAMPLE_TICKS === 0) this.recordDrive(sim);
+    for (const r of sim.recoverLog.splice(0))
+      this.note('recover', { ...r, track: this.trackId, name: this.players.get(r.id)?.name ?? r.id });
     for (const d of sim.deepLog.splice(0))
       this.note('car_deep', { ...d, track: this.trackId, name: this.players.get(d.id)?.name ?? d.id });
     if (++this.raceTicks % SAMPLE_EVERY_TICKS === 0) this.sample(sim);
@@ -607,6 +617,58 @@ export class Room {
     }
     if (sim.tick % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshots(sim);
     this.checkFinish(sim);
+  }
+
+  /** A player pressed reset: log where their car was. */
+  private noteReset(player: Player): void {
+    const e = this.sim?.entry(player.id);
+    if (!e) return;
+    const p = e.car.physics.curr.p;
+    this.note('reset_request', {
+      name: player.name,
+      track: this.trackId,
+      tick: this.sim?.tick,
+      x: +p.x.toFixed(1),
+      y: +p.y.toFixed(2),
+      z: +p.z.toFixed(1),
+      t: +e.t.toFixed(4),
+    });
+  }
+
+  /**
+   * What each player is pressing and where their car is, 4 times a second, logged in batches: the evidence for "my car
+   * drives by itself". Columns are `DRIVE_COLUMNS`; buttons: drift 1, nitro 2, fire 4, rocket 8.
+   */
+  private recordDrive(sim: RaceSim): void {
+    for (const player of this.players.values()) {
+      const e = sim.entry(player.id);
+      if (!player.connected || !e) continue;
+      const c = e.input;
+      const s = snapOfEntry(e, 0, 0);
+      const rows = this.drive.get(player.id) ?? [];
+      this.drive.set(player.id, rows);
+      rows.push([
+        sim.tick,
+        +c.throttle.toFixed(2),
+        +c.brake.toFixed(2),
+        +c.steer.toFixed(2),
+        (c.drift ? 1 : 0) | (c.nitro ? 2 : 0) | (c.fire ? 4 : 0) | (c.fireSecondary ? 8 : 0),
+        +s.p[0].toFixed(1),
+        +s.p[1].toFixed(2),
+        +s.p[2].toFixed(1),
+        Math.round((e.car.physics.yaw * 180) / Math.PI),
+        +e.car.physics.speedMps.toFixed(1),
+        s.fl,
+      ]);
+      if (rows.length >= DRIVE_BATCH) this.flushDrive(player.id);
+    }
+  }
+
+  private flushDrive(id: string): void {
+    const rows = this.drive.get(id);
+    if (!rows || rows.length === 0) return;
+    this.drive.delete(id);
+    this.note('drive', { name: this.names.get(id) ?? id, columns: DRIVE_COLUMNS, rows });
   }
 
   /** A client says its predicted car sat inside the road: log where the authoritative car was, to tell who was wrong. */
@@ -665,6 +727,7 @@ export class Room {
   }
 
   private finish(sim: RaceSim): void {
+    for (const id of [...this.drive.keys()]) this.flushDrive(id);
     const order = sim.ranking();
     this.results = order.map((id, i) => {
       const e = sim.entry(id);
@@ -784,6 +847,7 @@ export class Room {
     this.results = null;
     this.firstFinishAt = null;
     this.pending = [];
+    for (const id of [...this.drive.keys()]) this.flushDrive(id);
     this.resets.clear();
     this.slotOf.clear();
     this.names.clear();

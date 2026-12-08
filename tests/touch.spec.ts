@@ -69,6 +69,11 @@ test.describe('mobile layer', () => {
     await expect(page.locator('.tb-fire')).toHaveClass(/down/);
     await page.evaluate(lift('.tb-fire', 22));
 
+    // a release the browser never delivered: the button lets go once no finger is on the screen
+    await page.evaluate(press('.tb-right', 23));
+    await page.evaluate(() => window.dispatchEvent(new TouchEvent('touchend', { touches: [] })));
+    await expect(page.locator('.tb-right')).not.toHaveClass(/down/);
+
     // pause / resume
     await page.evaluate(press('.tb-pause', 31));
     await expect(page.locator('.pause-panel')).toBeVisible();

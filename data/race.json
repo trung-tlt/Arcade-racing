@@ -27,7 +27,9 @@
     "belowRoadM": 6,
     "sunkBelowRoadM": 0.5,
     "sunkRayAboveM": 2.5,
-    "sunkSlowBelowMps": 10
+    "sunkSlowBelowMps": 10,
+    "underRoadM": 1,
+    "underRoadHoldSec": 0.2
   },
   "wrongWay": { "againstDot": -0.35, "clearDot": 0.2, "holdSec": 1 },
   "ai": {

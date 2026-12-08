@@ -92,6 +92,8 @@ for (const rm of rooms.values()) {
         'race_end',
         'car_deep',
         'client_deep',
+        'reset_request',
+        'recover',
       ].includes(e.event)
     ) {
       const { at, level, event, room: _r, track, ...rest } = e;

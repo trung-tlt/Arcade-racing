@@ -123,6 +123,9 @@ export class TouchHud {
     // No context menu / selection / callout on long-press anywhere in the overlay.
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('blur', this.releaseAll);
+    // iOS can lose a pointer's release; the touch list says for certain when the last finger has left.
+    window.addEventListener('touchend', this.onTouchEnd, true);
+    window.addEventListener('touchcancel', this.onTouchEnd, true);
     document.addEventListener('visibilitychange', this.releaseAll);
     this.offSettings = onSettingsChange(() => this.applyPrefs());
     this.applyPrefs();
@@ -191,9 +194,19 @@ export class TouchHud {
 
   private readonly releaseAll = (): void => {
     this.input.releaseAll();
+    this.clearPressed();
+  };
+
+  private readonly onTouchEnd = (e: TouchEvent): void => {
+    if (e.touches.length > 0) return;
+    this.input.releaseFingers();
+    this.clearPressed();
+  };
+
+  private clearPressed(): void {
     for (const d of this.el.querySelectorAll('.down')) d.classList.remove('down');
     this.knob.style.transform = '';
-  };
+  }
 
   private bindButton(el: HTMLElement, button: TouchButton): void {
     const up = (e: PointerEvent): void => {
@@ -249,6 +262,8 @@ export class TouchHud {
   dispose(): void {
     window.clearInterval(this.rocketTimer);
     window.removeEventListener('blur', this.releaseAll);
+    window.removeEventListener('touchend', this.onTouchEnd, true);
+    window.removeEventListener('touchcancel', this.onTouchEnd, true);
     document.removeEventListener('visibilitychange', this.releaseAll);
     window.removeEventListener('deviceorientation', this.onTilt);
     this.unbindEvents?.();
