@@ -13,9 +13,10 @@ describe('hidden maps', () => {
       'marina_bay',
       'albert_park',
       'shanghai_jiading',
+      'silverstone_airfield',
     ]);
     expect(TRACK_IDS).toEqual(TRACKS.map((t) => t.id));
-    expect(ALL_TRACKS).toHaveLength(10);
+    expect(ALL_TRACKS).toHaveLength(11);
     for (const id of HIDDEN_TRACK_IDS) expect(getTrack(id).id).toBe(id);
   });
 });

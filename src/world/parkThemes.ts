@@ -2,7 +2,8 @@
 import { GROUND_Y, SKYLINE_M, WATER_Y, albertWindowFor, placedYaw } from './albertLayout';
 import type { OsmBuilding } from './marinaLayout';
 import { keepShanghaiBuilding, shanghaiWindowFor } from './shanghaiLayout';
-import type { WindowCfg } from './suzukaLayout';
+import { silverstoneBuildings, silverstoneWindowFor, venueRects } from './silverstoneLayout';
+import type { SuzukaPlacements, WindowCfg } from './suzukaLayout';
 
 export interface ParkTheme {
   /** Track id: the scene group's name and the data files in `/assets/tracks/`. */
@@ -13,11 +14,31 @@ export interface ParkTheme {
   windowFor(model: string): WindowCfg;
   placedYaw(model: string, rotY: number): number;
   keepBuilding(b: OsmBuilding): boolean;
+  /** Replaces `keepBuilding`: picks and heightens the footprints to extrude (it sees the placements). */
+  prepareBuildings?(list: readonly OsmBuilding[], placements: SuzukaPlacements): OsmBuilding[];
   /** Models baked per material into chunks (the rest are instanced in a window round the camera). */
   baked: RegExp;
   /** Placement groups kept off the carriageway. */
   offRoadGroups: readonly string[];
-  tex: { grass: string; edge: string; glass: string; resi: string; farm?: string; skylineRing?: string };
+  tex: {
+    grass: string;
+    edge: string;
+    glass: string;
+    resi: string;
+    farm?: string;
+    skylineRing?: string;
+    /** Autumn countryside (Map 11): a texture per crop, the woodland floor, roof tiles and the mist sprite. */
+    plough?: string;
+    stubble?: string;
+    wheat?: string;
+    woods?: string;
+    roof?: string;
+    mist?: string;
+  };
+  /** Land-use types drawn as grass (the rest is paved). */
+  greenLanduse?: readonly string[];
+  /** Low mist banks over the outer fields (Map 11): how many. */
+  mistBanks?: number;
   water: { reflect: number; plain: string };
   /** Metres beyond the carriageway edge. `outside*`: the outer side of a bend. */
   runoff: {
@@ -86,5 +107,56 @@ export const SHANGHAI_THEME: ParkTheme = {
     gravelM: 22,
     bigGravelM: 40,
     bigCorners: /^T(1|6|11|14)\b/,
+  },
+};
+
+export const SILVERSTONE_THEME: ParkTheme = {
+  id: 'silverstone_airfield',
+  groundY: 3,
+  waterY: 2.3,
+  skylineM: SKYLINE_M,
+  windowFor: silverstoneWindowFor,
+  placedYaw: (_model, rotY) => rotY,
+  keepBuilding: () => true,
+  prepareBuildings: (list, placements) => silverstoneBuildings(list, venueRects(placements)),
+  baked: new RegExp(
+    `${VENUE}|stand_|hospitality|wing_pit_building|airfield_hangar|watch_office|toilets|first_aid|info_booth`,
+  ),
+  offRoadGroups: [
+    'amenities',
+    'fanzone',
+    'paddock',
+    'hospitality',
+    'trees',
+    'crowd',
+    'camp',
+    'farm',
+    'hedges',
+    'screens',
+  ],
+  tex: {
+    grass: 'textures/sv_grass.png',
+    edge: 'textures/ap_bluestone.png',
+    glass: 'textures/sv_glass.png',
+    resi: 'textures/sv_brick.png',
+    farm: 'textures/sv_plough.png',
+    skylineRing: 'textures/sv_far_hills.png',
+    plough: 'textures/sv_plough.png',
+    stubble: 'textures/sv_stubble.png',
+    wheat: 'textures/sv_wheat.png',
+    woods: 'textures/sv_forest_floor.png',
+    roof: 'textures/sv_roof.png',
+    mist: 'textures/fx_mist.png',
+  },
+  greenLanduse: ['grass', 'meadow'],
+  mistBanks: 40,
+  water: { reflect: 0x4a5a58, plain: '#56655F' },
+  runoff: {
+    verge: 'grass',
+    vergeM: 8,
+    outsideAsphaltM: 6,
+    gravelM: 16,
+    bigGravelM: 30,
+    bigCorners: /^T(1|6|9|15|16)\b/,
   },
 };

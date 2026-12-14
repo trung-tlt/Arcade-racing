@@ -40,6 +40,7 @@ const MOBILE_NAMES: Record<string, string> = {
   marina_bay: 'Marina',
   albert_park: 'Albert',
   shanghai_jiading: 'Shanghai',
+  silverstone_airfield: 'Silverstone',
 };
 
 /** In-game renders of each map (from the design canvas), shown on the track card. */
@@ -101,6 +102,11 @@ const NOTES: Record<string, { sub: string; note: string; feature: { v: string; l
     sub: 'Spring haze · Jiading, Shanghai',
     note: 'Day · 5.4 km, 16 turns · Turn 1 spiral, 1.2 km back straight, roof wings over the pit straight, no-fire zones',
     feature: { v: '1.2 km', l: 'back straight' },
+  },
+  silverstone_airfield: {
+    sub: 'Late autumn · Northamptonshire',
+    note: 'Day · 5.9 km, 18 turns · golden-hour airfield circuit, 380 m winged pit building, Maggotts–Becketts, no-fire zones',
+    feature: { v: '27,500', l: 'autumn trees' },
   },
 };
 

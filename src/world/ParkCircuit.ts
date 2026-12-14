@@ -16,8 +16,9 @@ import {
 } from './circuitKit';
 import { InstancePool, StaticBake } from './instancing';
 import { clearOfRoad, planTowers, type OsmBuilding, type Pt, type Tower } from './marinaLayout';
-import { ALBERT_THEME, SHANGHAI_THEME, type ParkTheme } from './parkThemes';
+import { ALBERT_THEME, SHANGHAI_THEME, SILVERSTONE_THEME, type ParkTheme } from './parkThemes';
 import { planGround, type WaterArea } from './shanghaiLayout';
+import { cropOf, planMist } from './silverstoneLayout';
 import { StartGantry } from './MonteCarlo';
 import { skyMaterial } from './skyDome';
 import {
@@ -50,6 +51,8 @@ export interface ParkOsm {
   buildings: OsmBuilding[];
   parks: OsmPoly[];
   pitches: OsmPoly[];
+  /** Map 11: the woods (their floor is drawn under the trees). */
+  woods?: OsmPoly[];
   waterUnion: WaterArea[];
   landuse?: OsmPoly[];
 }
@@ -61,7 +64,7 @@ export interface ParkData {
 const DATA = new Map<string, ParkData>();
 
 export const parkTheme = (trackId: string): ParkTheme | undefined =>
-  [ALBERT_THEME, SHANGHAI_THEME].find((t) => t.id === trackId);
+  [ALBERT_THEME, SHANGHAI_THEME, SILVERSTONE_THEME].find((t) => t.id === trackId);
 
 /** The big data files are fetched the first time the map is raced. */
 export async function loadParkData(id: string, base = '/assets/tracks/'): Promise<ParkData> {
@@ -215,7 +218,8 @@ export class ParkCircuit {
     this.ring = this.buildSkylineRing();
     this.buildGround(data.osm);
     this.water = this.buildWater();
-    this.buildBuildings(data.osm);
+    this.buildBuildings(data.osm, data.placements);
+    this.buildMist();
     this.buildRunoff();
     this.buildPaint();
     this.buildPlaced(data.placements);
@@ -428,8 +432,47 @@ export class ParkCircuit {
       [osm.parks, lawn, 14, groundY - 0.24, 'parks'],
       [osm.pitches.filter((x) => x.type !== 'sports_centre'), pitch, 8, groundY - 0.2, 'pitches'],
     ];
-    const farmTex = this.theme.tex.farm;
-    if (farmTex && osm.landuse) {
+    const th = this.theme.tex;
+    const farmTex = th.farm;
+    if (th.plough && th.stubble && th.wheat && osm.landuse) {
+      // Autumn countryside (Map 11): a crop for each field, grass for meadows, paving for the rest.
+      const crop = [th.plough, th.stubble, th.wheat].map((n, k) => {
+        const m = new THREE.MeshStandardMaterial({
+          map: this.tex(n),
+          color: ['#D8C8B0', '#E0D2A8', '#C8D0A0'][k],
+          roughness: 0.95,
+        });
+        this.disposables.push(m);
+        return m;
+      });
+      const paved = new THREE.MeshStandardMaterial({ color: '#9A9890', roughness: 0.95 });
+      const meadow = new THREE.MeshStandardMaterial({ map: grass, color: '#C4B080', roughness: 0.95 });
+      this.disposables.push(paved, meadow);
+      const green = this.theme.greenLanduse ?? [];
+      const fields = osm.landuse.filter((x) => x.type === 'farmland');
+      layers.unshift(
+        [
+          osm.landuse.filter((x) => x.type !== 'farmland' && !green.includes(x.type ?? '')),
+          paved,
+          20,
+          groundY - 0.28,
+          'landuse',
+        ],
+        [osm.landuse.filter((x) => green.includes(x.type ?? '')), meadow, 16, groundY - 0.27, 'meadows'],
+        ...[0, 1, 2].map((k): [OsmPoly[], THREE.Material, number, number, string] => [
+          fields.filter((f) => cropOf(f.p) === k),
+          crop[k],
+          40,
+          groundY - 0.26,
+          'farmland',
+        ]),
+      );
+      if (th.woods && osm.woods) {
+        const floor = new THREE.MeshStandardMaterial({ map: this.tex(th.woods), color: '#B8A488', roughness: 1 });
+        this.disposables.push(floor);
+        layers.push([osm.woods, floor, 14, groundY - 0.21, 'woods']);
+      }
+    } else if (farmTex && osm.landuse) {
       const farm = new THREE.MeshStandardMaterial({ map: this.tex(farmTex), color: '#C8C8B0', roughness: 0.95 });
       const paved = new THREE.MeshStandardMaterial({ color: '#9A9890', roughness: 0.95 });
       this.disposables.push(farm, paved);
@@ -544,10 +587,12 @@ export class ParkCircuit {
   // ------------------------------------------------------------------------------------------------ buildings
 
   /** The OSM footprints raised to their real heights: glass towers in the city, render and brick round the park. */
-  private buildBuildings(osm: ParkOsm): void {
+  private buildBuildings(osm: ParkOsm, placements: SuzukaPlacements): void {
     const { groundY, skylineM } = this.theme;
     const towers = planTowers(
-      osm.buildings.filter((b) => this.theme.keepBuilding(b)),
+      this.theme.prepareBuildings
+        ? this.theme.prepareBuildings(osm.buildings, placements)
+        : osm.buildings.filter((b) => this.theme.keepBuilding(b)),
       [],
     );
     const glass = this.tex(this.theme.tex.glass);
@@ -560,10 +605,12 @@ export class ParkCircuit {
       new THREE.MeshStandardMaterial({ map: resi, color: '#F2E8DA', roughness: 0.85 }),
       new THREE.MeshStandardMaterial({ map: resi, color: '#C8A890', roughness: 0.9 }),
     ];
+    const tiles = this.theme.tex.roof ? this.tex(this.theme.tex.roof) : null;
+    tiles?.repeat.set(1 / 6, 1 / 6);
     const roofs = [
       new THREE.MeshStandardMaterial({ color: '#8A9098', roughness: 0.7, metalness: 0.3 }),
-      new THREE.MeshStandardMaterial({ color: '#A85A40', roughness: 0.8 }),
-      new THREE.MeshStandardMaterial({ color: '#5A6068', roughness: 0.8 }),
+      new THREE.MeshStandardMaterial({ map: tiles, color: tiles ? '#D8B8A0' : '#A85A40', roughness: 0.8 }),
+      new THREE.MeshStandardMaterial({ map: tiles, color: tiles ? '#A8A098' : '#5A6068', roughness: 0.8 }),
     ];
     const roofFor = [0, 0, 1, 2];
     const low = new CellBins(CELL_M);
@@ -590,6 +637,72 @@ export class ParkCircuit {
       }
     }
     this.disposables.push(...walls, ...roofs);
+  }
+
+  // ------------------------------------------------------------------------------------------------ mist
+
+  /**
+   * Low mist banks over the outer fields (Map 11): upright, double-sided quads of `fx_mist` in one merged mesh, one
+   * draw call. They stay off the circuit and never write depth, so cars and props show through them.
+   */
+  private buildMist(): void {
+    const name = this.theme.tex.mist;
+    const count = this.theme.mistBanks ?? 0;
+    if (!name || count === 0 || this.opts.quality === 'low') return;
+    const near = nearTrackTest(this.path);
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < this.path.count; i++) {
+      cx += this.path.px[i];
+      cz += this.path.pz[i];
+    }
+    cx /= this.path.count;
+    cz /= this.path.count;
+    const banks = planMist(cx, cz, count, (x, z) => !near(x, z, 160));
+    if (banks.length === 0) return;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (const b of banks) {
+      const k = pos.length / 3;
+      const dx = Math.cos(b.yaw) * (b.w / 2);
+      const dz = Math.sin(b.yaw) * (b.w / 2);
+      const y0 = this.theme.groundY;
+      pos.push(
+        b.x - dx,
+        y0,
+        b.z - dz,
+        b.x + dx,
+        y0,
+        b.z + dz,
+        b.x - dx,
+        y0 + b.h,
+        b.z - dz,
+        b.x + dx,
+        y0 + b.h,
+        b.z + dz,
+      );
+      uv.push(0, 0, 1, 0, 0, 1, 1, 1);
+      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.tex(name, false),
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      color: '#F0DCC0',
+    });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.name = 'mist';
+    mesh.renderOrder = 5;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    this.disposables.push(g, mat);
   }
 
   // ------------------------------------------------------------------------------------------------ run-off and paint

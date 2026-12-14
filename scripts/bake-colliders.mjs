@@ -15,6 +15,7 @@ const ALL = [
   'marina_bay',
   'albert_park',
   'shanghai_jiading',
+  'silverstone_airfield',
 ];
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 const base = process.env.BASE_URL ?? 'http://localhost:5173';

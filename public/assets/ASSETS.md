@@ -218,6 +218,18 @@ Textures: `ap_*` (stand boards, corner signs, gate numbers, glass + suburb facad
 | corner_sign_*.glb (8) | Turn 1, Turn 3, Turn 6, Turn 11, Turn 13, Back Straight, Turn 14, Pit Lane |
 Textures: `sh_*` (stand boards, corner signs, glass, residential facade, willow leaves, grass, farmland, far skyline). Sounds: `sfx/shanghai/*.wav` (6).
 
+## Map 11 props — `models/props_silverstone/*.glb` (Silverstone Airfield Circuit, late-autumn golden afternoon, full venue)
+| file | notes |
+|---|---|
+| wing_pit_building.glb | 380 m pit building: 40 open garages with team-colour back walls, two glazed floors with white fins + balcony, aerofoil roof cantilevered 12 m over the pit lane, raised central media pod with a higher wing (along Z, track side +X) |
+| airfield_hangar.glb | arched wartime-style hangar (museum): corrugated sage cladding, glazed front gable, sliding door, roof vents |
+| watch_office.glb | airfield watch office: rendered two-storey block, balcony railing, glazed control cab |
+| stand_*.glb (12) | 36 m stand modules with a corner-name board: club, abbey, farm, village, luffield, woodcote, copse, becketts, chapel, stowe, pit_a, pit_b |
+| tree_oak / oak_b / oak_thin / beech / birch / maple / bare_oak / bare_oak_b / spruce.glb | English autumn trees (card crowns: russet oak, copper beech, yellow birch on white bark, amber field maple; bare oaks with twig cards; spruce) |
+| hedge_8m / field_gate / round_bale / bale_stack / sheep / sheep_b / leaf_patch.glb | hawthorn hedge segment, five-bar gate, straw bales, sheep, leaf-litter patch |
+| corner_sign_*.glb (12) | Abbey, Village, The Loop, Brooklands, Luffield, Copse, Maggotts, Becketts, Stowe, Vale, Club, Pit Lane |
+Textures: `sv_*` (stand boards, corner signs, oak / beech / birch / maple / hedge leaves, twigs, birch bark, autumn grass, plough, stubble, wheat, leaf litter, forest floor, brick, roof tiles, hangar cladding, pit-building glass, far hills, wool). Sounds: `sfx/silverstone/*.wav` (6).
+
 ## Sound — `sfx/*.wav` (44.1 kHz mono, normalized)
 engine_loop and skid_loop are seamless loops (engine playbackRate ≈ 0.6 + rpm × 1.4; use 1.4× pitch for
 the bike, 0.7× for the APC). One-shots: mg_shot, overheat, hit_metal, rocket_launch, explosion, nitro,

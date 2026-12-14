@@ -18,6 +18,7 @@ import suzukaJson from '../../data/tracks/suzuka_hills.json';
 import marinaJson from '../../data/tracks/marina_bay.json';
 import albertJson from '../../data/tracks/albert_park.json';
 import shanghaiJson from '../../data/tracks/shanghai_jiading.json';
+import silverstoneJson from '../../data/tracks/silverstone_airfield.json';
 import { rotateToStartLine } from './startLine';
 
 export type VehicleType = 'car' | 'apc8x8' | 'bike';
@@ -624,6 +625,7 @@ export const SUZUKA = loadTrack(suzukaJson);
 export const MARINA = loadTrack(marinaJson);
 export const ALBERT = loadTrack(albertJson);
 export const SHANGHAI = loadTrack(shanghaiJson);
+export const SILVERSTONE = loadTrack(silverstoneJson);
 /** Every map that exists, hidden ones included (data, colliders, tests and `?track=` links still reach them). */
 export const ALL_TRACKS: readonly TrackDef[] = [
   CAT_LAI,
@@ -636,6 +638,7 @@ export const ALL_TRACKS: readonly TrackDef[] = [
   MARINA,
   ALBERT,
   SHANGHAI,
+  SILVERSTONE,
 ];
 /** Maps taken off the menus and the online lobby for now: their code and data stay in place. */
 export const HIDDEN_TRACK_IDS: readonly string[] = [CONG_HOA.id, XA_LO.id, PHAM_VAN_DONG.id];

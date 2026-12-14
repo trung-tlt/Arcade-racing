@@ -4,14 +4,14 @@ import type { AudioBus } from './AudioBus';
 import { zoneLevel } from './ArdennesAudio';
 
 /**
- * The sound bed of the park circuits (Maps 9 and 10), driven by the track JSON's `audio` block: the ambient day loop
+ * The sound bed of the park circuits (Maps 9, 10 and 11), driven by the track JSON's `audio` block: the ambient day loop
  * everywhere, the festival near the fan zones, the grandstand crowd near the stands, wind under the roof wings (Map 10),
  * the PA chime on the grid and as the final lap starts, the air-show flypast and tram bell (Map 9) and a passing metro
  * train on the north edge (Map 10). A map plays the ones its `audio` block lists.
  */
 interface AudioBlock {
   ambience?: { sfx: string; where?: string; volume: number }[];
-  events?: { sfx: string; when?: string }[];
+  events?: { sfx: string; when?: string; at?: [number, number, number] }[];
 }
 
 export const FESTIVAL_RADIUS_M = 140;
@@ -28,6 +28,12 @@ const FLYPAST_GAP_SEC = 25;
 /** A tram within this distance (m) rings its bell every `BELL_EVERY_SEC` (plus jitter). */
 export const BELL_M = 320;
 const BELL_EVERY_SEC = 18;
+/** Map 11: the village bells ring once, this long (s) after the audio starts, and a light aircraft passes the pit straight. */
+const CHURCH_AT_SEC = 25;
+const CHURCH_GAIN = 1.4;
+const CHURCH_REF_M = 600;
+const VINTAGE_AT_SEC = 6;
+const VINTAGE_GAIN = 0.9;
 const CHIME_GAIN = 0.7;
 const FLYPAST_GAIN = 0.9;
 const BELL_GAIN = 0.6;
@@ -70,6 +76,11 @@ export class ParkAudio {
   private chimedGrid = false;
   private sinceFlypast = Infinity;
   private bellIn = BELL_EVERY_SEC / 2;
+  private clock = 0;
+  private churchRung = false;
+  private vintagePassed = false;
+  private readonly church: [number, number, number] | null;
+  private readonly pitStraight: { x: number; z: number };
   private readonly offs: (() => void)[] = [];
 
   constructor(
@@ -92,6 +103,10 @@ export class ParkAudio {
     this.files.set('flypast', find(/flypast/).sfx);
     this.files.set('bell', find(/tram_bell/).sfx);
     this.files.set('metro', find(/metro_pass/).sfx);
+    this.files.set('church', find(/church_bells/).sfx);
+    this.files.set('vintage', find(/vintage_flypast/).sfx);
+    this.church = (a.events ?? []).find((e) => /church_bells/.test(e.sfx))?.at ?? null;
+    this.pitStraight = { x: def.spline.points[0][0], z: def.spline.points[0][2] };
     this.loops = {
       park: mk(/park_day|spring_haze/),
       festival: mk(/festival/),
@@ -155,6 +170,22 @@ export class ParkAudio {
     if (!this.chimedGrid) {
       this.chimedGrid = true;
       this.playFlat('chime', CHIME_GAIN);
+    }
+    this.clock += dt;
+    if (!this.churchRung && this.church && this.clock > CHURCH_AT_SEC) {
+      this.churchRung = true;
+      this.playAt(
+        this.files.get('church'),
+        CHURCH_GAIN,
+        this.church[0],
+        this.church[1] + 15,
+        this.church[2],
+        CHURCH_REF_M,
+      );
+    }
+    if (!this.vintagePassed && this.clock > VINTAGE_AT_SEC) {
+      this.vintagePassed = true;
+      this.playAt(this.files.get('vintage'), VINTAGE_GAIN, this.pitStraight.x, s.y + 90, this.pitStraight.z, 120);
     }
     this.sinceFlypast += dt;
     const p = s.plane;
